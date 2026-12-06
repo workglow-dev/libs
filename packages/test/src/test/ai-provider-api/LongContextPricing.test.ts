@@ -39,15 +39,8 @@ const inputRate = (pricing: ModelPricing | undefined, prompt: number): number =>
  * estimate. The tiers are what keep the estimate on the published table.
  */
 describe("Gemini long-context pricing", () => {
-  it("charges gemini-2.5-pro's over-200K rates above the threshold", () => {
-    const pricing = getGeminiModelPricing("gemini-2.5-pro");
-    expect(inputRate(pricing, 199_000)).toBeCloseTo(1.25, 10);
-    expect(inputRate(pricing, 250_000)).toBeCloseTo(2.5, 10);
-    expect(cost(pricing, 250_000, MILLION)).toBeCloseTo((250_000 * 2.5) / MILLION + 15, 10);
-  });
-
   it("puts a prompt of exactly 200K on the lower row", () => {
-    expect(inputRate(getGeminiModelPricing("gemini-2.5-pro"), 200_000)).toBeCloseTo(1.25, 10);
+    expect(inputRate(getGeminiModelPricing("gemini-3.1-pro-preview"), 200_000)).toBeCloseTo(2, 10);
   });
 
   it("charges gemini-3.1-pro-preview's over-200K rates above the threshold", () => {
@@ -55,6 +48,13 @@ describe("Gemini long-context pricing", () => {
     expect(inputRate(pricing, 199_000)).toBeCloseTo(2, 10);
     expect(inputRate(pricing, 250_000)).toBeCloseTo(4, 10);
     expect(cost(pricing, 250_000, MILLION)).toBeCloseTo((250_000 * 4) / MILLION + 18, 10);
+  });
+
+  it("bills gemini-2.5-pro flat at Gemini 3.8 Flash rates, which serve it since 2026-12-01", () => {
+    const pricing = getGeminiModelPricing("gemini-2.5-pro");
+    expect(pricing?.usageTiers).toBeUndefined();
+    expect(inputRate(pricing, 250_000)).toBeCloseTo(0.75, 10);
+    expect(pricing?.output).toBe(getGeminiModelPricing("gemini-3.8-flash")?.output);
   });
 
   it("leaves Flash cards flat, because Google publishes one row for them", () => {
