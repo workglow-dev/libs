@@ -12,8 +12,9 @@ import { resolveGeminiProfile } from "./Gemini_ModelProfiles";
 /**
  * Public list pricing for Google Gemini models (USD per 1M tokens).
  *
- * Pro models bill a prompt over 200K tokens at a higher rate, so their cards
- * carry both published rows as usage tiers. The `≤200K` tier restates the base
+ * A Pro model Google still prices with a 200K row (gemini-3.1-pro-preview)
+ * bills a prompt over 200K tokens at a higher rate, so its card carries both
+ * published rows as usage tiers. The `≤200K` tier restates the base
  * rates rather than being left implicit, which is what puts a prompt of exactly
  * 200K on the lower row: tiers resolve in declared order. A tier restates the
  * cache-read rate as well, since Google doubles it above 200K too; the storage
