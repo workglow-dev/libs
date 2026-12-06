@@ -18,11 +18,14 @@ import { getTestingLogger } from "@workglow/util/test";
 import { runAiProviderConformance } from "@workglow/test-contract/ai-provider";
 
 const RUN = !!process.env.HF_TOKEN;
-// Under the default "auto" policy this model can route to backends that reject
-// `tools`/`tool_choice`, so the provider is pinned below. Re-check the HF router
-// listing for a live provider with tool support if "no inference provider
-// information for model" returns.
-const MODEL_ID = "hf-inference:meta-llama/Llama-3.1-8B-Instruct";
+// Under the default "auto" policy a model can route to backends that reject
+// `tools`/`tool_choice`, so the provider is pinned below. The model has to call
+// tools reliably and answer in plain text within a small output budget: Llama
+// 3.1 8B named a tool by its description on Groq, and a reasoning model (Qwen3.5)
+// spent the budget thinking and answered nothing. If this suite starts failing
+// on routing, re-check the router listing (`router.huggingface.co/v1/models`,
+// `supports_tools`) for a live provider with tool support.
+const MODEL_ID = "hf-inference:meta-llama/Llama-3.3-70B-Instruct";
 const EMBED_MODEL_ID = "hf-inference:sentence-transformers/all-MiniLM-L6-v2";
 
 runAiProviderConformance({
@@ -38,12 +41,12 @@ runAiProviderConformance({
       await registerHfInferenceInline();
       await getGlobalModelRepository().addModel({
         model_id: MODEL_ID,
-        title: "Llama 3.1 8B Instruct (HF Inference)",
-        description: "Llama 3.1 8B Instruct via HuggingFace Inference API",
+        title: "Llama 3.3 70B Instruct (HF Inference)",
+        description: "Llama 3.3 70B Instruct via HuggingFace Inference API",
         capabilities: ["text.generation", "text.rewriter", "text.summary", "tool-use"],
         provider: HF_INFERENCE as typeof HF_INFERENCE,
         // Pin a router provider that supports tool calling for this model.
-        provider_config: { model_name: "meta-llama/Llama-3.1-8B-Instruct", provider: "deepinfra" },
+        provider_config: { model_name: "meta-llama/Llama-3.3-70B-Instruct", provider: "deepinfra" },
         metadata: {},
       });
       await getGlobalModelRepository().addModel({
