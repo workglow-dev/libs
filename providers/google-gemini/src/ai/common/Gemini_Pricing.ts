@@ -12,8 +12,9 @@ import { resolveGeminiProfile } from "./Gemini_ModelProfiles";
 /**
  * Public list pricing for Google Gemini models (USD per 1M tokens).
  *
- * Pro models bill a prompt over 200K tokens at a higher rate, so their cards
- * carry both published rows as usage tiers. The `≤200K` tier restates the base
+ * A Pro model Google still prices with a 200K row (gemini-3.1-pro-preview)
+ * bills a prompt over 200K tokens at a higher rate, so its card carries both
+ * published rows as usage tiers. The `≤200K` tier restates the base
  * rates rather than being left implicit, which is what puts a prompt of exactly
  * 200K on the lower row: tiers resolve in declared order. A tier restates the
  * cache-read rate as well, since Google doubles it above 200K too; the storage
@@ -22,15 +23,15 @@ import { resolveGeminiProfile } from "./Gemini_ModelProfiles";
 export const GEMINI_PRICING: Record<string, ModelPricing> = {
   // Gemini 4 Neon is cached implicitly only, so no storage rate is published.
   "gemini-4-neon": { currency: "USD", input: 3, output: 15, cached: 0.15 },
-  // Gemini 4 Carbon and Argon carry an introductory price through 2026-11-30.
-  // From 2026-12-01 Google lists input $4, output $20 and cached $0.20 per 1M
-  // tokens; these two cards need updating then. No storage rate is published.
-  "gemini-4-carbon": { currency: "USD", input: 2, output: 10, cached: 0.1 },
-  "gemini-4-argon": { currency: "USD", input: 2, output: 10, cached: 0.1 },
+  // Gemini 4 caches implicitly only, so no storage rate is published. From
+  // 2026-12-15 requests to Argon are served by Carbon, at the same rates.
+  "gemini-4-carbon": { currency: "USD", input: 4, output: 20, cached: 0.2 },
+  "gemini-4-argon": { currency: "USD", input: 4, output: 20, cached: 0.2 },
   "gemini-4-hydrogen": { currency: "USD", input: 1.5, output: 7.5, cached: 0.075 },
   // Gemini 3.6-3.8 Flash share one introductory price through 2026-12-31. From
   // 2027-01-01 Google lists input $1.50, output $7.50, cached $0.15 and storage
-  // $1.00 per 1M tokens per hour; these cards need updating then.
+  // $1.00 per 1M tokens per hour; these cards, and gemini-2.5-pro's, which
+  // bills at 3.8 Flash rates, need updating then.
   "gemini-3.8-flash": {
     currency: "USD",
     input: 0.75,
@@ -98,6 +99,8 @@ export const GEMINI_PRICING: Record<string, ModelPricing> = {
     cached: 0.01,
     cacheStoragePerHour: 1.0,
   },
+  // Deprecated: since 2026-12-01 requests are served by gemini-3.5-flash-lite
+  // and billed at its rates, which this card carries.
   "gemini-2.5-flash": {
     currency: "USD",
     input: 0.3,
@@ -105,16 +108,14 @@ export const GEMINI_PRICING: Record<string, ModelPricing> = {
     cached: 0.03,
     cacheStoragePerHour: 1.0,
   },
+  // Deprecated: since 2026-12-01 requests are served by gemini-3.8-flash and
+  // billed at its rates, introductory price and its 2027-01-01 change included.
   "gemini-2.5-pro": {
     currency: "USD",
-    input: 1.25,
-    output: 10,
-    cached: 0.125,
-    cacheStoragePerHour: 4.5,
-    usageTiers: [
-      { maxInputTokens: 200_000, pricing: { input: 1.25, output: 10, cached: 0.125 } },
-      { minInputTokens: 200_000, pricing: { input: 2.5, output: 15, cached: 0.25 } },
-    ],
+    input: 0.75,
+    output: 3.75,
+    cached: 0.075,
+    cacheStoragePerHour: 0.5,
   },
   // Text input; image, audio and video inputs bill higher and are not modelled.
   "gemini-embedding-2": { currency: "USD", input: 0.2, output: 0 },
