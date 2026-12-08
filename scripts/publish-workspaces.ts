@@ -2,7 +2,8 @@
 
 import { spawn } from "child_process";
 import { existsSync } from "fs";
-import { readFile } from "fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "fs/promises";
+import { tmpdir } from "os";
 import { join } from "path";
 import { findSourceStubs } from "./lib/sourceStubs";
 import { findWorkspaces } from "./lib/util";
@@ -61,6 +62,35 @@ async function runCommand(command: string, args: string[], cwd: string): Promise
   });
 }
 
+/**
+ * `--oidc`: publish through npm's trusted publishing, from a CI job that holds
+ * an `id-token: write` permission, instead of through `bun publish`.
+ *
+ * `bun publish` cannot do npm's OIDC exchange, and `npm publish` cannot resolve
+ * the `workspace:` and `catalog:` versions in a workspace manifest. So `bun pm
+ * pack` writes a tarball with those resolved and `npm publish` ships that
+ * tarball: no token, no one-time code, and a provenance attestation.
+ */
+const OIDC = process.argv.includes("--oidc");
+
+async function publishViaOidc(workspacePath: string, access: string): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), "workglow-pack-"));
+  try {
+    await runCommand("bun", ["pm", "pack", "--destination", dir], workspacePath);
+    const tarballs = (await readdir(dir)).filter((f) => f.endsWith(".tgz"));
+    if (tarballs.length !== 1) {
+      throw new Error(`Expected one tarball from \`bun pm pack\`, found ${tarballs.length}`);
+    }
+    return await runCommand(
+      "npm",
+      ["publish", join(dir, tarballs[0]!), "--access", access, "--provenance"],
+      workspacePath
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 async function checkAndPublishWorkspace(workspacePath: string): Promise<{
   error: PublishError | null;
   success: PublishSuccess | null;
@@ -105,11 +135,13 @@ async function checkAndPublishWorkspace(workspacePath: string): Promise<{
 
   try {
     console.log("Publishing", workspacePath);
-    output = await runCommand(
-      "bun",
-      ["publish", "--access", access, "--tolerate-republish"],
-      workspacePath
-    );
+    output = OIDC
+      ? await publishViaOidc(workspacePath, access)
+      : await runCommand(
+          "bun",
+          ["publish", "--access", access, "--tolerate-republish"],
+          workspacePath
+        );
   } catch (err) {
     output = err instanceof Error ? err.message : String(err);
     error = err;

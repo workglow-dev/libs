@@ -1,0 +1,110 @@
+# Publishes every public workspace to npm for a release commit.
+#
+# `bunset` is run by hand: it writes the release commit to main and pushes the
+# `v*` tag. That push starts `Build & Test`; when it FINISHES, this workflow
+# starts (`workflow_run`), so no runner sits waiting for CI. A finished run that
+# was not green starts nothing. A commit with no `v*` tag on it is not a release
+# and ends after a few seconds in `plan`.
+#
+# Publishing uses npm trusted publishing (OIDC): no token and no two-factor
+# prompt. Each published package needs a trusted publisher set on npmjs.com
+# naming this repository and this file (`release.yml`).
+#
+# Re-run a release by hand with `workflow_dispatch` and the tag. That path does
+# not wait either: it refuses unless CI for the tagged commit is already green.
+#
+# `workflow_run` matches the workflow by `name:`; renaming `Build & Test` means
+# editing the list below too.
+name: Release
+permissions:
+  contents: read
+
+on:
+  workflow_run:
+    workflows: ["Build & Test"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish, e.g. v0.6.19"
+        required: true
+        type: string
+
+# Never cancel a release half way through the packages.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CI: "true"
+  DO_NOT_TRACK: "1"
+  TURBO_TELEMETRY_DISABLED: "1"
+
+jobs:
+  plan:
+    # Only a push run that passed. Pull request runs and failures start nothing.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.find.outputs.tag }}
+      sha: ${{ steps.find.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.workflow_run.head_sha || inputs.tag }}
+      - id: find
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          if [ -n "$INPUT_TAG" ]; then
+            tag="$INPUT_TAG"
+            # A tag can sit on any commit; only one on main has been through
+            # the checks a release stands on.
+            git fetch origin main
+            git merge-base --is-ancestor "$sha" origin/main \
+              || { echo "::error::$tag is not on main"; exit 1; }
+          else
+            tag=$(git tag --points-at "$sha" --list 'v*' | head -n 1)
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ -z "$tag" ]; then echo "No release tag on $sha; nothing to publish."; fi
+
+  publish:
+    needs: plan
+    if: needs.plan.outputs.tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read # `gh run list` in the CI gate
+      id-token: write # npm trusted publishing and provenance
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      # Trusted publishing needs npm 11.5.1 or newer.
+      - run: npm install -g npm@latest
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      # Checks once and fails at once; waiting is what `workflow_run` replaces.
+      # Also refuses while the nightly type-drift guard on main is red.
+      - name: CI is green for this commit
+        run: bun run require-green-ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - name: Publish ${{ needs.plan.outputs.tag }}
+        run: bun ./scripts/publish-workspaces.ts --oidc
