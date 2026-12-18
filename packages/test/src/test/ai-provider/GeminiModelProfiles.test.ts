@@ -6,9 +6,11 @@
 
 import {
   GEMINI_FALLBACK_MODELS,
-  GEMINI_PRICING,
+  GEMINI_MODEL_LIFECYCLE,
   Gemini_ModelSearch_Stream,
+  GEMINI_PRICING,
   geminiEffortPolicy,
+  getGeminiModelLifecycle,
   getGeminiModelPricing,
   _testOnly as gemini,
 } from "@workglow/google-gemini/ai";
@@ -82,6 +84,11 @@ describeModelProfileContract({
     ["gemini-ultra", "default", false],
     ["palm-2", "default", false],
   ],
+  lifecycle: {
+    table: GEMINI_MODEL_LIFECYCLE,
+    resolve: getGeminiModelLifecycle,
+    fallback: GEMINI_FALLBACK_MODELS.map((m) => m.value),
+  },
   agrees: (name, profile, recognized) => {
     const chat = profile.kind === "chat" ? profile : undefined;
     const thinks = chat?.thinks === true;

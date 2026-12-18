@@ -5,10 +5,13 @@
  */
 
 import {
+  getMetaModelLifecycle,
   getMetaModelPricing,
   getMetaReasoningEffort,
-  META_PRICING,
+  META_FALLBACK,
+  META_MODEL_LIFECYCLE,
   Meta_ModelSearch_Stream,
+  META_PRICING,
   metaEffortPolicy,
   _testOnly as meta,
 } from "@workglow/meta/ai";
@@ -65,6 +68,11 @@ describeModelProfileContract({
     ["Llama-4-Maverick-17B-128E-Instruct-FP8", "default", false],
     ["grok-4", "default", false],
   ],
+  lifecycle: {
+    table: META_MODEL_LIFECYCLE,
+    resolve: getMetaModelLifecycle,
+    fallback: META_FALLBACK.map((m) => m.value),
+  },
   agrees: (name, profile, recognized) => {
     const chat = profile.kind === "chat" ? profile : undefined;
     const reasons = chat?.reasoning === true;

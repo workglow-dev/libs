@@ -10,6 +10,8 @@ import type { CachePolicy, IExecuteContext, IRunConfig, TaskConfig } from "@work
 import type { DataPortSchema } from "@workglow/util/schema";
 import { accumulatingEmit } from "../capability/accumulatingEmit";
 import type { Capability } from "../capability/Capabilities";
+import type { ModelLifecycleState } from "../model/ModelLifecycle";
+import { ModelLifecycleStateSchema } from "../model/ModelLifecycle";
 import type { ModelRecord } from "../model/ModelSchema";
 import { getAiProviderRegistry } from "../provider/AiProviderRegistry";
 import { TypeModel } from "./base/AiTaskSchemas";
@@ -23,6 +25,12 @@ export interface ModelSearchResultItem {
   readonly description: string;
   readonly record: Partial<ModelRecord>;
   readonly raw: unknown;
+  /**
+   * Present when the model is not `active`: deprecated, or answered by another
+   * model. A retired model is not listed at all. Kept off `record` because a
+   * record is saved, and a lifecycle read when it was saved goes stale.
+   */
+  readonly lifecycle?: ModelLifecycleState | undefined;
 }
 
 /** Static input schema (serialization, typing). Enum/labels for `provider` are added at runtime via {@link ModelSearchTask.inputSchema}. */
@@ -93,6 +101,7 @@ const ModelSearchOutputSchema = {
           description: { type: "string" },
           record: TypeModel("model"),
           raw: {},
+          lifecycle: ModelLifecycleStateSchema,
         },
         required: ["id", "label", "description", "record"],
         additionalProperties: false,

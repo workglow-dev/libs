@@ -10,11 +10,15 @@ import type {
   ModelSearchTaskInput,
   ModelSearchTaskOutput,
 } from "@workglow/ai";
-import { normalizedModelSearchQuery } from "@workglow/ai/provider-utils";
+import {
+  applyModelLifecycleToSearchResults,
+  normalizedModelSearchQuery,
+} from "@workglow/ai/provider-utils";
 import type { Capability } from "@workglow/ai/worker";
 import { stampEffortOptions } from "@workglow/ai/worker";
 import { GEMINI_API_VERSION, GOOGLE_GEMINI } from "./Gemini_Constants";
 import { geminiEffortPolicy } from "./Gemini_EffortPolicy";
+import { getGeminiModelLifecycle } from "./Gemini_ModelLifecycle";
 import { geminiProfileCapabilities, resolveGeminiProfile } from "./Gemini_ModelProfiles";
 
 interface GeminiModelEntry {
@@ -30,13 +34,11 @@ export const GEMINI_FALLBACK_MODELS: readonly GeminiModelEntry[] = [
   { label: "gemini-3.8-flash", value: "gemini-3.8-flash" },
   { label: "gemini-3.5-flash-lite", value: "gemini-3.5-flash-lite" },
   { label: "gemini-3.1-pro-preview", value: "gemini-3.1-pro-preview" },
-  { label: "gemini-3.1-flash-lite", value: "gemini-3.1-flash-lite" },
   // Embedding models
   { label: "gemini-embedding-2", value: "gemini-embedding-2" },
   // Image-output models
   { label: "gemini-nano-banana-3", value: "gemini-nano-banana-3" },
   { label: "gemini-nano-banana-2.1", value: "gemini-nano-banana-2.1" },
-  { label: "gemini-3.1-flash-image", value: "gemini-3.1-flash-image" },
   { label: "gemini-3.1-flash-lite-image", value: "gemini-3.1-flash-lite-image" },
   { label: "gemini-3-pro-image", value: "gemini-3-pro-image" },
 ];
@@ -118,9 +120,10 @@ export const Gemini_ModelSearch_Stream: AiProviderRunFn<
   const q = normalizedModelSearchQuery(input.query);
   if (input.credential_key) {
     const models = await listGeminiModels(input.credential_key, signal);
-    const results = q
+    const matched = q
       ? models.filter((m) => m.id.toLowerCase().includes(q) || m.label.toLowerCase().includes(q))
       : models;
+    const results = applyModelLifecycleToSearchResults(matched, getGeminiModelLifecycle);
     emit({ type: "finish", data: { results } });
     return;
   }
@@ -130,7 +133,7 @@ export const Gemini_ModelSearch_Stream: AiProviderRunFn<
         (m) => m.value.toLowerCase().includes(q) || m.label.toLowerCase().includes(q)
       )
     : GEMINI_FALLBACK_MODELS;
-  const results: ModelSearchResultItem[] = filtered.map((m) => ({
+  const listed: ModelSearchResultItem[] = filtered.map((m) => ({
     id: m.value,
     label: m.label,
     description: "",
@@ -151,5 +154,6 @@ export const Gemini_ModelSearch_Stream: AiProviderRunFn<
     ),
     raw: m,
   }));
+  const results = applyModelLifecycleToSearchResults(listed, getGeminiModelLifecycle);
   emit({ type: "finish", data: { results } });
 };

@@ -4,7 +4,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { Capability, ModelEffortPolicy, ModelPricing, ModelRecord } from "@workglow/ai";
+import type {
+  Capability,
+  ModelEffortPolicy,
+  ModelLifecycleState,
+  ModelPricing,
+  ModelRecord,
+} from "@workglow/ai";
 import { AiProvider } from "@workglow/ai";
 import { createCloudProviderClass } from "@workglow/ai/provider-utils";
 import {
@@ -14,6 +20,7 @@ import {
 import { DEEPSEEK } from "./common/DeepSeek_Constants";
 import { deepseekEffortPolicy } from "./common/DeepSeek_EffortPolicy";
 import type { DeepSeekModelConfig } from "./common/DeepSeek_ModelSchema";
+import { getDeepSeekModelLifecycle } from "./common/DeepSeek_ModelLifecycle";
 import { getDeepSeekModelPricing } from "./common/DeepSeek_Pricing";
 
 /**
@@ -40,6 +47,11 @@ export class DeepSeekQueuedProvider extends createCloudProviderClass<DeepSeekMod
   override modelPricing(model: DeepSeekModelConfig): ModelPricing | undefined {
     const modelName = (model.provider_config?.model_name as string | undefined) ?? model.model_id;
     return getDeepSeekModelPricing(modelName);
+  }
+
+  override modelLifecycle(model: DeepSeekModelConfig, now?: Date | undefined): ModelLifecycleState {
+    const modelName = (model.provider_config?.model_name as string | undefined) ?? model.model_id;
+    return getDeepSeekModelLifecycle(modelName, now);
   }
 
   protected override workerRunFnSpecs(): readonly { serves: readonly Capability[] }[] {

@@ -5,10 +5,13 @@
  */
 
 import {
+  getXaiModelLifecycle,
   getXaiModelPricing,
   getXaiReasoningEffort,
-  XAI_PRICING,
+  XAI_FALLBACK,
+  XAI_MODEL_LIFECYCLE,
   Xai_ModelSearch_Stream,
+  XAI_PRICING,
   xaiEffortPolicy,
   _testOnly as xai,
 } from "@workglow/xai/ai";
@@ -65,6 +68,11 @@ describeModelProfileContract({
     ["llama-3-70b", "default", false],
     ["reimagine-1", "default", false],
   ],
+  lifecycle: {
+    table: XAI_MODEL_LIFECYCLE,
+    resolve: getXaiModelLifecycle,
+    fallback: XAI_FALLBACK.map((m) => m.value),
+  },
   agrees: (name, profile, recognized) => {
     const chat = profile.kind === "chat" ? profile : undefined;
     const reasons = chat?.reasoning === true;
@@ -101,7 +109,7 @@ describe("xAI profile invariants", () => {
       expect([result.id, recognized]).toEqual([result.id, true]);
       expect(result.record.capabilities).toEqual(xaiProfileCapabilities(profile));
     }
-    expect(results.find((r) => r.id === "grok-2-image-1212")?.record.capabilities).toContain(
+    expect(results.find((r) => r.id === "grok-imagine-image")?.record.capabilities).toContain(
       "image.generation"
     );
   });

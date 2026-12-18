@@ -4,13 +4,20 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { Capability, ModelEffortPolicy, ModelPricing, ModelRecord } from "@workglow/ai";
+import type {
+  Capability,
+  ModelEffortPolicy,
+  ModelLifecycleState,
+  ModelPricing,
+  ModelRecord,
+} from "@workglow/ai";
 import { AiProvider } from "@workglow/ai";
 import { createCloudProviderClass } from "@workglow/ai/provider-utils";
 import { inferXaiCapabilities, xaiWorkerRunFnSpecs } from "./common/Xai_Capabilities";
 import { XAI } from "./common/Xai_Constants";
 import { xaiEffortPolicy } from "./common/Xai_EffortPolicy";
 import type { XaiModelConfig } from "./common/Xai_ModelSchema";
+import { getXaiModelLifecycle } from "./common/Xai_ModelLifecycle";
 import { getXaiModelPricing } from "./common/Xai_Pricing";
 
 /**
@@ -34,6 +41,11 @@ export class XaiQueuedProvider extends createCloudProviderClass<XaiModelConfig>(
   override modelPricing(model: XaiModelConfig): ModelPricing | undefined {
     const modelName = (model.provider_config?.model_name as string | undefined) ?? model.model_id;
     return getXaiModelPricing(modelName);
+  }
+
+  override modelLifecycle(model: XaiModelConfig, now?: Date | undefined): ModelLifecycleState {
+    const modelName = (model.provider_config?.model_name as string | undefined) ?? model.model_id;
+    return getXaiModelLifecycle(modelName, now);
   }
 
   protected override workerRunFnSpecs(): readonly { serves: readonly Capability[] }[] {

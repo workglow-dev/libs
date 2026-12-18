@@ -7,6 +7,7 @@
 import type {
   Capability,
   ModelEffortPolicy,
+  ModelLifecycleState,
   ModelPricing,
   ModelRecord,
   SessionDisposalResult,
@@ -20,6 +21,7 @@ import { geminiWorkerRunFnSpecs, inferGeminiCapabilities } from "./common/Gemini
 import { GOOGLE_GEMINI } from "./common/Gemini_Constants";
 import { geminiEffortPolicy } from "./common/Gemini_EffortPolicy";
 import type { GeminiModelConfig } from "./common/Gemini_ModelSchema";
+import { getGeminiModelLifecycle } from "./common/Gemini_ModelLifecycle";
 import { getGeminiModelPricing } from "./common/Gemini_Pricing";
 
 /**
@@ -61,6 +63,11 @@ export class GoogleGeminiQueuedProvider extends createCloudProviderClass<GeminiM
   override modelPricing(model: GeminiModelConfig): ModelPricing | undefined {
     const modelName = (model.provider_config?.model_name as string | undefined) ?? model.model_id;
     return getGeminiModelPricing(modelName);
+  }
+
+  override modelLifecycle(model: GeminiModelConfig, now?: Date | undefined): ModelLifecycleState {
+    const modelName = (model.provider_config?.model_name as string | undefined) ?? model.model_id;
+    return getGeminiModelLifecycle(modelName, now);
   }
 
   protected override workerRunFnSpecs(): readonly { serves: readonly Capability[] }[] {

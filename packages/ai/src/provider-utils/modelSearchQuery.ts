@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import type { ModelLifecycleResolver } from "../model/ModelLifecycle";
+import { isModelLifecycleUsable } from "../model/ModelLifecycle";
 import type { ModelSearchResultItem } from "../task/ModelSearchTask";
 
 /**
@@ -45,4 +47,25 @@ export function filterModelSearchResultsByQuery(
       m.label.toLowerCase().includes(q) ||
       m.description.toLowerCase().includes(q)
   );
+}
+
+/**
+ * Applies the provider's lifecycle table to search results: a retired model is
+ * dropped, since a request naming it fails, and any other model that is not
+ * `active` carries its state on `lifecycle` so a picker can say so. A vendor's
+ * live model list goes through this too — vendors keep listing a model they
+ * route to another for months.
+ */
+export function applyModelLifecycleToSearchResults(
+  results: readonly ModelSearchResultItem[],
+  lifecycle: ModelLifecycleResolver,
+  now?: Date | undefined
+): ModelSearchResultItem[] {
+  const kept: ModelSearchResultItem[] = [];
+  for (const item of results) {
+    const state = lifecycle(item.id, now);
+    if (!isModelLifecycleUsable(state)) continue;
+    kept.push(state.status === "active" ? item : { ...item, lifecycle: state });
+  }
+  return kept;
 }

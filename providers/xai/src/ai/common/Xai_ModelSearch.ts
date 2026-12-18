@@ -10,12 +10,16 @@ import type {
   ModelSearchTaskInput,
   ModelSearchTaskOutput,
 } from "@workglow/ai";
-import { filterLabeledModelsByQuery } from "@workglow/ai/provider-utils";
+import {
+  applyModelLifecycleToSearchResults,
+  filterLabeledModelsByQuery,
+} from "@workglow/ai/provider-utils";
 import type { Capability } from "@workglow/ai/worker";
 import { stampEffortOptions } from "@workglow/ai/worker";
 import { getClient } from "./Xai_Client";
 import { XAI } from "./Xai_Constants";
 import { xaiEffortPolicy } from "./Xai_EffortPolicy";
+import { getXaiModelLifecycle } from "./Xai_ModelLifecycle";
 import { resolveXaiProfile, xaiProfileCapabilities } from "./Xai_ModelProfiles";
 
 interface XaiModelListItem {
@@ -24,16 +28,17 @@ interface XaiModelListItem {
   readonly description?: string;
 }
 
-const XAI_FALLBACK: Array<{ label: string; value: string }> = [
+/**
+ * Offered when no credential is available to list models live: the models
+ * xAI's model list carries today. The Grok 3 and Grok 2 ids are no longer on
+ * it.
+ */
+export const XAI_FALLBACK: ReadonlyArray<{ readonly label: string; readonly value: string }> = [
   { label: "grok-4.7", value: "grok-4.7" },
   { label: "grok-4.6", value: "grok-4.6" },
   { label: "grok-4.5", value: "grok-4.5" },
   { label: "grok-4.3", value: "grok-4.3" },
-  { label: "grok-3-mini", value: "grok-3-mini" },
-  { label: "grok-3-fast", value: "grok-3-fast" },
-  { label: "grok-3-mini-fast", value: "grok-3-mini-fast" },
-  { label: "grok-2-vision-1212", value: "grok-2-vision-1212" },
-  { label: "grok-2-image-1212", value: "grok-2-image-1212" },
+  { label: "grok-imagine-image", value: "grok-imagine-image" },
 ];
 
 /** What the profile table says a listed model serves; nothing for an id it does not recognize. */
@@ -87,10 +92,11 @@ export const Xai_ModelSearch_Stream: AiProviderRunFn<
 > = async (input, _model, _signal, emit) => {
   let models: XaiModelListItem[];
   if (!input.credential_key) {
-    models = XAI_FALLBACK;
+    models = [...XAI_FALLBACK];
   } else {
     models = await listXaiModels(input.credential_key);
   }
   models = filterLabeledModelsByQuery(models, input.query);
-  emit({ type: "finish", data: { results: mapModelList(models) } });
+  const results = applyModelLifecycleToSearchResults(mapModelList(models), getXaiModelLifecycle);
+  emit({ type: "finish", data: { results } });
 };

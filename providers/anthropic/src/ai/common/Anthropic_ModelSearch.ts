@@ -10,12 +10,16 @@ import type {
   ModelSearchTaskInput,
   ModelSearchTaskOutput,
 } from "@workglow/ai";
-import { filterLabeledModelsByQuery } from "@workglow/ai/provider-utils";
+import {
+  applyModelLifecycleToSearchResults,
+  filterLabeledModelsByQuery,
+} from "@workglow/ai/provider-utils";
 import type { Capability } from "@workglow/ai/worker";
 import { stampEffortOptions } from "@workglow/ai/worker";
 import { getClient } from "./Anthropic_Client";
 import { ANTHROPIC } from "./Anthropic_Constants";
 import { anthropicEffortPolicy } from "./Anthropic_EffortPolicy";
+import { getAnthropicModelLifecycle } from "./Anthropic_ModelLifecycle";
 import { anthropicProfileCapabilities, resolveAnthropicProfile } from "./Anthropic_ModelProfiles";
 
 interface AnthropicModelListItem {
@@ -96,5 +100,9 @@ export const Anthropic_ModelSearch_Stream: AiProviderRunFn<
     ? await listAnthropicModels(input.credential_key)
     : ANTHROPIC_FALLBACK;
   const models = filterLabeledModelsByQuery(available, input.query);
-  emit({ type: "finish", data: { results: mapModelList(models) } });
+  const results = applyModelLifecycleToSearchResults(
+    mapModelList(models),
+    getAnthropicModelLifecycle
+  );
+  emit({ type: "finish", data: { results } });
 };

@@ -170,7 +170,7 @@ describe("a rate card must match the model's billing unit", () => {
         if (capabilities.some((c) => NOT_TOKEN_BILLED.has(c))) seen.push(result.id);
       }
     }
-    expect(seen).toContain("grok-2-image-1212");
+    expect(seen).toContain("grok-imagine-image");
   });
 
   it("OpenAI prices gpt-6-astra at the published short-context card", () => {

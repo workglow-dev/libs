@@ -465,6 +465,18 @@ step: `describeModelProfileContract` (`packages/test/src/test/ai-provider/modelP
 fails when a priced model has no row or a row has no price and is not named unpriced, and
 asserts that every reader agrees with every row in every spelling.
 
+**Whether a model is still served is a lifecycle table, not a profile field.** A cloud provider
+keeps `<Prefix>_ModelLifecycle.ts` (`makeModelLifecycleResolver`, `@workglow/ai`), keyed by the
+same canonical id and normalizer as its profile rows, and holding the vendor's dates rather than a
+status: `deprecated`, `routed` (`{ on, to }` — the request still succeeds, answered by another
+model at its rates, which is why it goes unnoticed) and `retired` (requests fail). The state is
+computed for a day, so an announced shutdown takes effect on its date with no edit. It is read
+live through `AiProvider.modelLifecycle()` and never stored on a record, since a saved model's
+status changes without the record changing. Model search drops retired ids from both the
+fallback and the vendor's live list and puts the state of the rest on `ModelSearchResultItem.lifecycle`;
+a fallback list offers only `active` models, which the profile contract checks. Local runtimes
+keep the base answer, `active`.
+
 An HF Transformers model with `pipeline: "image-text-to-text"` is a vision-language model:
 transformers.js has no `pipeline()` for it, so `getPipeline` caches `{ processor, tokenizer, model }`
 (`AutoProcessor` + `AutoModelForImageTextToText`) under the same key, in-use count and LRU, and

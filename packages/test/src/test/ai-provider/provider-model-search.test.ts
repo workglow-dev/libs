@@ -75,7 +75,7 @@ describe("provider model search samples", () => {
       await runFnToIterable(OpenAI_ModelSearch, { query: "" })
     )) as { results: Array<{ id: string; record?: { effort_options?: string[] } }> };
     const sol = results.find((r) => r.id === "gpt-5.6-sol");
-    const image = results.find((r) => r.id === "gpt-image-2");
+    const image = results.find((r) => r.id === "gpt-image-2.6-sunburst");
     expect(sol?.record?.effort_options).toEqual([...MODEL_EFFORTS]);
     expect(image?.record?.effort_options).toEqual([]);
   });
@@ -122,7 +122,7 @@ describe("provider model search samples", () => {
     expect(results.find((r) => r.id === "grok-4.3")?.record?.effort_options).toEqual([
       ...MODEL_EFFORTS,
     ]);
-    expect(results.find((r) => r.id === "grok-2-image-1212")?.record?.effort_options).toEqual([]);
+    expect(results.find((r) => r.id === "grok-imagine-image")?.record?.effort_options).toEqual([]);
   });
 
   test("Anthropic fallback includes the latest Claude samples", async () => {
@@ -151,9 +151,9 @@ describe("provider model search samples", () => {
     await expect(
       modelIdsForSearch(Gemini_ModelSearch, "gemini-3.1-pro-preview")
     ).resolves.toContain("gemini-3.1-pro-preview");
-    await expect(
-      modelIdsForSearch(Gemini_ModelSearch, "gemini-3.1-flash-image")
-    ).resolves.toContain("gemini-3.1-flash-image");
+    await expect(modelIdsForSearch(Gemini_ModelSearch, "gemini-nano-banana-3")).resolves.toContain(
+      "gemini-nano-banana-3"
+    );
     await expect(modelIdsForSearch(Gemini_ModelSearch, "gemini-embedding-2")).resolves.toContain(
       "gemini-embedding-2"
     );
