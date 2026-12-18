@@ -21,10 +21,16 @@ import { resolveGeminiProfile } from "./Gemini_ModelProfiles";
  * rate is the card's own.
  */
 export const GEMINI_PRICING: Record<string, ModelPricing> = {
+  // From 2027-01-12 Google bills a Gemini 4 or Helium cache write at 1.25x the
+  // input rate (the read rate is unchanged); these cards carry no `cacheWrite`
+  // until then, and need one added that day.
+  // Gemini Helium is cached implicitly only, so no storage rate is published.
+  "gemini-helium": { currency: "USD", input: 1.5, output: 7.5, cached: 0.075 },
   // Gemini 4 Neon is cached implicitly only, so no storage rate is published.
   "gemini-4-neon": { currency: "USD", input: 3, output: 15, cached: 0.15 },
   // Gemini 4 caches implicitly only, so no storage rate is published. From
-  // 2026-12-15 requests to Argon are served by Carbon, at the same rates.
+  // 2026-12-15 existing projects' requests to Argon are served by Carbon, at
+  // the same rates; new projects cannot call Argon.
   "gemini-4-carbon": { currency: "USD", input: 4, output: 20, cached: 0.2 },
   "gemini-4-argon": { currency: "USD", input: 4, output: 20, cached: 0.2 },
   "gemini-4-hydrogen": { currency: "USD", input: 1.5, output: 7.5, cached: 0.075 },
@@ -122,8 +128,9 @@ export const GEMINI_PRICING: Record<string, ModelPricing> = {
   "gemini-embedding-001": { currency: "USD", input: 0.15, output: 0 },
   "text-embedding-004": { currency: "USD", input: 0.025, output: 0 },
   // Image models carry their text rates. Image output tokens bill higher —
-  // $30 per 1M on Nano Banana 2.1 and 3.1 Flash-Lite Image, $60 on 3.1 Flash
-  // Image, $120 on 3 Pro Image — and a card has no separate rate for them.
+  // $30 per 1M on Nano Banana 3, 2.1 and 3.1 Flash-Lite Image, $60 on 3.1
+  // Flash Image, $120 on 3 Pro Image — and a card has no separate rate for them.
+  "gemini-nano-banana-3": { currency: "USD", input: 1.5, output: 7.5 },
   "gemini-nano-banana-2.1": { currency: "USD", input: 1.5, output: 7.5 },
   "gemini-3.1-flash-lite-image": { currency: "USD", input: 0.25, output: 1.5 },
   "gemini-3.1-flash-image": { currency: "USD", input: 0.5, output: 3 },
@@ -137,14 +144,19 @@ export const GEMINI_PRICING: Record<string, ModelPricing> = {
  * The table prices several image models outright and those still resolve; what
  * the matcher stops is an image id the table does NOT name taking a text
  * sibling's per-token card — `gemini-2.5-flash-image-preview` was resolving
- * `gemini-2.5-flash`'s. Which ids those are is the profile's `kind`, the same
- * answer capability inference and the effort policy read.
+ * `gemini-2.5-flash`'s. The non-chat models (Live, transcription, decision)
+ * bill by modality or by the minute and resolve to nothing for the same reason.
+ * Which ids those are is the profile's `kind`, the same answer capability
+ * inference and the effort policy read.
  */
 export function getGeminiModelPricing(modelId: string | undefined): ModelPricing | undefined {
   return resolveModelPricingFromTable(
     GEMINI_PRICING,
     modelId,
     ["google-gemini/", "google/", "models/"],
-    (id) => resolveGeminiProfile(id).profile.kind === "image"
+    (id) => {
+      const { kind } = resolveGeminiProfile(id).profile;
+      return kind === "image" || kind === "other";
+    }
   );
 }

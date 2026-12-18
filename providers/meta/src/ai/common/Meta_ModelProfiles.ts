@@ -17,9 +17,9 @@ export interface MetaChatProfile {
    */
   readonly reasoning: boolean;
   /**
-   * Accepts `reasoning_effort: "max"`. Meta serves it on Muse Wonder, Muse
-   * Ember and Muse Spark 1.3, but not on earlier Spark versions or on any
-   * contributor variant, which reject it.
+   * Accepts `reasoning_effort: "max"`. Meta serves it on Muse Wonder, every
+   * Muse Ember version and Muse Spark 1.3, but not on earlier Spark versions or
+   * on any contributor variant, which reject it.
    */
   readonly maxEffort: boolean;
   /**
@@ -30,8 +30,8 @@ export interface MetaChatProfile {
 }
 
 /**
- * A model on the same base URL that does not chat: image generation, speech
- * transcription, segmentation. None is billed per token and no run-fn here
+ * A model on the same base URL that does not chat: image and video generation,
+ * speech transcription, realtime voice, segmentation. None is billed per token and no run-fn here
  * serves one, so it advertises only the meta-ops.
  */
 export interface MetaOtherProfile {
@@ -64,10 +64,13 @@ const OTHER: MetaOtherProfile = { kind: "other" };
  */
 export const META_MODEL_PROFILES: Readonly<Record<string, MetaModelProfile>> = {
   "muse-wonder-1.0": MUSE_MAX,
+  "muse-ember-1.1": MUSE_MAX,
   "muse-ember-1.0": MUSE_MAX,
   "muse-spark-1.3": MUSE_SPARK_MAX,
   "muse-spark-1.2": MUSE,
   "muse-spark-1.1": MUSE,
+  // Retired from the Model API on 2026-12-16: requests to them fail. The rows
+  // stay so a stored record still resolves to its own profile and price.
   "muse-spark-1.3-contributor": MUSE,
   "muse-spark-1.2-contributor": MUSE,
 };
@@ -77,11 +80,12 @@ export const META_UNPRICED_PROFILE_IDS: ReadonlySet<string> = new Set<string>();
 
 /**
  * The answer for an id with no row. The non-chat models are matched first so a
- * `muse-image-*` or `muse-voice-*` id is never taken for a chat model; a
- * contributor variant never takes `max`, whatever its base version.
+ * `muse-image-*`, `muse-video-*`, `muse-voice-*` or `muse-realtime-*` id is
+ * never taken for a chat model; a contributor variant never takes `max`,
+ * whatever its base version.
  */
 export const META_MODEL_FAMILIES: readonly ModelProfileFamily<MetaModelProfile>[] = [
-  { when: /^muse-(?:image|voice)(?:-|$)/, profile: OTHER },
+  { when: /^muse-(?:image|video|voice|realtime)(?:-|$)/, profile: OTHER },
   { when: /^sam-/, profile: OTHER },
   { when: /^muse-.*-contributor$/, profile: MUSE },
   { when: /^muse-(?:wonder|ember)(?:-|$)/, profile: MUSE_MAX },

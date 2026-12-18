@@ -68,7 +68,14 @@ describeModelProfileContract({
     ["gemini-3.5-pro", "family", true],
     ["gemini-4-pro", "family", true],
     ["gemini-4-krypton", "family", true],
-    ["gemini-nano-banana-3", "family", true],
+    ["gemini-nano-banana-4", "family", true],
+    ["gemini-4-live", "family", true],
+    ["gemini-4-live-translate", "family", true],
+    ["gemini-live-1", "family", true],
+    ["gemini-live-duplex-1", "family", true],
+    ["gemini-2.5-flash-native-audio-preview-12-2025", "family", true],
+    ["gemini-transcribe-1", "family", true],
+    ["gemini-decision-2", "family", true],
     ["gemini-10-pro", "family", true],
     ["gemini-flash-latest", "family", true],
     ["gemini-1.0-pro-vision", "default", false],
@@ -91,11 +98,15 @@ describeModelProfileContract({
     // Every level list includes `high`, so no clamping applies to it.
     const takesLevel = (chat?.thinkingLevels.length ?? 0) > 0;
     expect(takesLevel).toBe(
-      thinks && /^gemini-(?:[3-9]|\d{2,})/.test(normalizeGeminiModelId(name))
+      thinks && /^gemini-(?:[3-9]|\d{2,}|helium$)/.test(normalizeGeminiModelId(name))
     );
     expect(resolveThinkingConfig(model(name, { effort: "high" }), 100).thinkingConfig).toEqual(
       !thinks ? undefined : takesLevel ? { thinkingLevel: "high" } : { thinkingBudget: 2048 }
     );
+
+    // A Live, transcription or decision model bills by modality or minute: no
+    // token card prices it.
+    if (profile.kind === "other") expect(getGeminiModelPricing(name)).toBeUndefined();
 
     // An image model bills per image: only a card the table names outright prices it.
     if (profile.kind === "image") {
@@ -152,8 +163,22 @@ describe("Gemini profile invariants", () => {
   });
 });
 
+describe("Gemini non-chat models", () => {
+  it.each(["gemini-4-live", "gemini-3.8-live", "gemini-live-1", "gemini-transcribe-1"])(
+    "does not take %s, which no generateContent chat request reaches, for a chat model",
+    (name) => {
+      expect(inferGeminiCapabilities({ model_id: name } as never)).toEqual([
+        "model.info",
+        "model.search",
+      ]);
+      expect(geminiEffortPolicy(model(name)).supported).toEqual([]);
+    }
+  );
+});
+
 describe("Gemini 4 caching", () => {
   it.each([
+    "gemini-helium",
     "gemini-4-neon",
     "gemini-4-carbon",
     "gemini-4-argon",

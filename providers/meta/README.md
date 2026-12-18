@@ -4,8 +4,9 @@ Meta Model API provider for @workglow/ai.
 
 The Meta Model API (`https://api.meta.ai/v1`) serves Meta's Muse models over an
 OpenAI-compatible chat-completions surface, so this provider reuses the `openai`
-SDK pointed at it. It covers the Muse chat models (Muse Spark, Muse Wonder,
-Muse Ember, and the Spark contributor variants): text generation, tool use,
+SDK pointed at it. It covers the Muse chat models (Muse Spark, Muse Wonder and
+Muse Ember; the Spark contributor variants were withdrawn from the API on
+2026-12-16, and a record naming one fails at Meta): text generation, tool use,
 structured JSON output, rewriting, summarization, vision input, and the
 reasoning-effort dial.
 
@@ -25,8 +26,8 @@ to match:
   `temperature` wins when both are set.
 - **Reasoning effort**: no Muse model accepts `none`, so the coarse dial offers
   `low`, `medium`, `high` and `extra` (sent as `xhigh`), plus `ultra` (sent as
-  `max`) on the models that take it: Muse Wonder, Muse Ember and Muse Spark 1.3,
-  but not the contributor variants. Set `provider_config.reasoning_effort` to send
+  `max`) on the models that take it: Muse Wonder, Muse Ember (1.0 and 1.1) and
+  Muse Spark 1.3, but not the contributor variants. Set `provider_config.reasoning_effort` to send
   a native value such as `minimal`.
 - **Structured output**: sent as `response_format: json_schema`, strict when the
   schema fits the strict subset and `strict: false` otherwise.

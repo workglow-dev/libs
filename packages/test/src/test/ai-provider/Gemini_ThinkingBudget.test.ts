@@ -172,16 +172,29 @@ describe("resolveThinkingConfig", () => {
         ultra: "xhigh",
       };
       for (const [effort, level] of Object.entries(expected)) {
-        expect(resolveThinkingConfig(model({ effort }), 100)).toEqual({
+        expect(
+          resolveThinkingConfig(
+            model({ effort, provider_config: { model_name: "gemini-helium" } }),
+            100
+          )
+        ).toEqual({
           thinkingConfig: { thinkingLevel: level },
           maxOutputTokens: 100,
         });
       }
     });
 
-    // Argon and Carbon take low, medium and high; Hydrogen adds xhigh; 3.5
-    // Flash-Lite tops out at high. A level a model does not take is a 400.
+    // Argon and Carbon take low, medium and high; Hydrogen adds xhigh; Helium
+    // takes all five; no Gemini 3 model takes xhigh, and 3.8 Flash and 3.1 Pro
+    // take no minimal either. A level a model does not take is an error.
     it.each([
+      ["gemini-helium", { none: "minimal", extra: "xhigh", ultra: "xhigh" }],
+      ["gemini-3.8-flash", { none: "low", low: "low", high: "high", extra: "high" }],
+      ["gemini-3.1-pro-preview", { none: "low", ultra: "high" }],
+      ["gemini-3.6-flash", { none: "minimal", ultra: "high" }],
+      ["gemini-3-flash-preview", { none: "minimal", ultra: "high" }],
+      // An unlisted Gemini 3 id takes only the levels every Gemini 3 model accepts.
+      ["gemini-3.9-flash", { none: "low", ultra: "high" }],
       ["gemini-4-argon", { none: "low", medium: "medium", extra: "high", ultra: "high" }],
       ["gemini-4-carbon", { none: "low", high: "high", ultra: "high" }],
       ["gemini-4-hydrogen", { none: "low", low: "low", extra: "xhigh", ultra: "xhigh" }],

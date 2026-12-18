@@ -381,6 +381,7 @@ const PRICED_CASES: readonly {
         "gemini-2.5-pro",
         "gemini-embedding-001",
         "imagen-4.0-generate-001",
+        "gemini-nano-banana-3",
         "gemini-nano-banana-2.1",
         "gemini-3.1-flash-image",
         "gemini-3.1-flash-lite-image",
@@ -390,6 +391,7 @@ const PRICED_CASES: readonly {
     ),
     namedByTable: [
       "imagen-4.0-generate-001",
+      "gemini-nano-banana-3",
       "gemini-nano-banana-2.1",
       "gemini-3.1-flash-image",
       "gemini-3.1-flash-lite-image",
