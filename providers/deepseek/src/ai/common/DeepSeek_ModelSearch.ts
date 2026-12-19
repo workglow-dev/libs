@@ -10,12 +10,16 @@ import type {
   ModelSearchTaskInput,
   ModelSearchTaskOutput,
 } from "@workglow/ai";
-import { filterLabeledModelsByQuery } from "@workglow/ai/provider-utils";
+import {
+  applyModelLifecycleToSearchResults,
+  filterLabeledModelsByQuery,
+} from "@workglow/ai/provider-utils";
 import type { Capability } from "@workglow/ai/worker";
 import { stampEffortOptions } from "@workglow/ai/worker";
 import { getClient } from "./DeepSeek_Client";
 import { DEEPSEEK } from "./DeepSeek_Constants";
 import { deepseekEffortPolicy } from "./DeepSeek_EffortPolicy";
+import { getDeepSeekModelLifecycle } from "./DeepSeek_ModelLifecycle";
 import { deepSeekProfileCapabilities, resolveDeepSeekProfile } from "./DeepSeek_ModelProfiles";
 
 interface DeepSeekModelListItem {
@@ -30,10 +34,11 @@ interface DeepSeekModelListItem {
  * found". `deepseek-v4-flash` and the `deepseek-v4-pro-0813` snapshot were
  * retired from the API's model list.
  */
-const DEEPSEEK_FALLBACK: Array<{ label: string; value: string }> = [
-  { label: "deepseek-flash", value: "deepseek-flash" },
-  { label: "deepseek-v4-pro", value: "deepseek-v4-pro" },
-];
+export const DEEPSEEK_FALLBACK: ReadonlyArray<{ readonly label: string; readonly value: string }> =
+  [
+    { label: "deepseek-flash", value: "deepseek-flash" },
+    { label: "deepseek-v4-pro", value: "deepseek-v4-pro" },
+  ];
 
 /** What the profile table says a listed model serves; nothing for an id it does not recognize. */
 function listedCapabilities(modelName: string): Capability[] {
@@ -89,10 +94,14 @@ export const DeepSeek_ModelSearch_Stream: AiProviderRunFn<
 > = async (input, _model, _signal, emit) => {
   let models: DeepSeekModelListItem[];
   if (!input.credential_key) {
-    models = DEEPSEEK_FALLBACK;
+    models = [...DEEPSEEK_FALLBACK];
   } else {
     models = await listDeepSeekModels(input.credential_key);
   }
   models = filterLabeledModelsByQuery(models, input.query);
-  emit({ type: "finish", data: { results: mapModelList(models) } });
+  const results = applyModelLifecycleToSearchResults(
+    mapModelList(models),
+    getDeepSeekModelLifecycle
+  );
+  emit({ type: "finish", data: { results } });
 };

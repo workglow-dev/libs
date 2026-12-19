@@ -10,11 +10,15 @@ import type {
   ModelSearchTaskInput,
   ModelSearchTaskOutput,
 } from "@workglow/ai";
-import { filterLabeledModelsByQuery } from "@workglow/ai/provider-utils";
+import {
+  applyModelLifecycleToSearchResults,
+  filterLabeledModelsByQuery,
+} from "@workglow/ai/provider-utils";
 import { stampEffortOptions } from "@workglow/ai/worker";
 import { getClient } from "./OpenAI_Client";
 import { OPENAI } from "./OpenAI_Constants";
 import { openaiEffortPolicy } from "./OpenAI_EffortPolicy";
+import { getOpenAiModelLifecycle } from "./OpenAI_ModelLifecycle";
 import { openAiProfileCapabilities, resolveOpenAiProfile } from "./OpenAI_ModelProfiles";
 
 interface OpenAiModelListItem {
@@ -23,7 +27,11 @@ interface OpenAiModelListItem {
   readonly description?: string;
 }
 
-const OPENAI_FALLBACK: Array<{ label: string; value: string }> = [
+/**
+ * Offered when no credential is available to list models live. Only models the
+ * lifecycle table reads as active: a deprecated or shut-down one is not offered.
+ */
+export const OPENAI_FALLBACK: ReadonlyArray<{ readonly label: string; readonly value: string }> = [
   { label: "gpt-6.2-astra", value: "gpt-6.2-astra" },
   { label: "gpt-6.2-sol", value: "gpt-6.2-sol" },
   { label: "gpt-6-astra", value: "gpt-6-astra" },
@@ -35,21 +43,12 @@ const OPENAI_FALLBACK: Array<{ label: string; value: string }> = [
   { label: "gpt-image-2.6-flare", value: "gpt-image-2.6-flare" },
   { label: "gpt-image-2.5-sunburst", value: "gpt-image-2.5-sunburst" },
   { label: "gpt-image-2.5-flare", value: "gpt-image-2.5-flare" },
-  { label: "gpt-image-2", value: "gpt-image-2" },
-  { label: "dall-e-3", value: "dall-e-3" },
   { label: "gpt-5.6", value: "gpt-5.6" },
   { label: "gpt-5.6-sol", value: "gpt-5.6-sol" },
   { label: "gpt-5.6-terra", value: "gpt-5.6-terra" },
   { label: "gpt-5.6-luna", value: "gpt-5.6-luna" },
   { label: "gpt-5.5", value: "gpt-5.5" },
   { label: "gpt-5.4-mini", value: "gpt-5.4-mini" },
-  { label: "gpt-5.4-nano", value: "gpt-5.4-nano" },
-  { label: "gpt-5", value: "gpt-5" },
-  { label: "gpt-5-mini", value: "gpt-5-mini" },
-  { label: "gpt-4o-mini", value: "gpt-4o-mini" },
-  { label: "gpt-4-turbo", value: "gpt-4-turbo" },
-  { label: "o3", value: "o3" },
-  { label: "o1", value: "o1" },
 ];
 
 /** Chat models sort first: they are what a model picker is usually opened for. */
@@ -115,10 +114,11 @@ export const OpenAI_ModelSearch_Stream: AiProviderRunFn<
 > = async (input, _model, _signal, emit) => {
   let models: OpenAiModelListItem[];
   if (!input.credential_key) {
-    models = OPENAI_FALLBACK;
+    models = [...OPENAI_FALLBACK];
   } else {
     models = await listOpenAiModels(input.credential_key);
   }
   models = filterLabeledModelsByQuery(models, input.query);
-  emit({ type: "finish", data: { results: mapModelList(models) } });
+  const results = applyModelLifecycleToSearchResults(mapModelList(models), getOpenAiModelLifecycle);
+  emit({ type: "finish", data: { results } });
 };

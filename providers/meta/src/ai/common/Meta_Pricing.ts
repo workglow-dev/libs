@@ -24,6 +24,8 @@ const MUSE_SPARK_CONTRIBUTOR: ModelPricing = {
  */
 export const META_PRICING: Record<string, ModelPricing> = {
   "muse-wonder-1.0": { currency: "USD", input: 4, output: 20, cached: 0.2 },
+  // One rate at any context length: 1.1 has no long-context card.
+  "muse-ember-1.1": { currency: "USD", input: 0.07, output: 0.35, cached: 0.002 },
   // Over 200K input tokens (cached included) the long-context card applies to
   // the whole request.
   "muse-ember-1.0": {
@@ -39,6 +41,8 @@ export const META_PRICING: Record<string, ModelPricing> = {
   "muse-spark-1.3": MUSE_SPARK,
   "muse-spark-1.2": MUSE_SPARK,
   "muse-spark-1.1": MUSE_SPARK,
+  // Retired on 2026-12-16. Kept so a stored record of one is not lent its base
+  // model's card by the substring walk.
   "muse-spark-1.3-contributor": MUSE_SPARK_CONTRIBUTOR,
   "muse-spark-1.2-contributor": MUSE_SPARK_CONTRIBUTOR,
 };
@@ -46,8 +50,8 @@ export const META_PRICING: Record<string, ModelPricing> = {
 /**
  * Resolve list pricing for a Meta model id.
  *
- * The non-chat models (image, transcription, segmentation) resolve to nothing:
- * they bill per image, hour or frame, so without the guard the substring walk
+ * The non-chat models (image, video, transcription, segmentation) resolve to
+ * nothing: they bill per image, second, hour or frame, so without the guard the substring walk
  * could lend one a chat model's per-token card.
  */
 export function getMetaModelPricing(modelId: string | undefined): ModelPricing | undefined {

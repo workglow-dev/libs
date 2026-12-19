@@ -8,6 +8,8 @@ import type { WorkerServerBase as WorkerServer } from "@workglow/util/worker";
 import { globalServiceRegistry, WORKER_MANAGER } from "@workglow/util/worker";
 import type { Capability } from "../capability/Capabilities";
 import type { ModelEffortPolicy } from "../model/ModelEffort";
+import type { ModelLifecycleState } from "../model/ModelLifecycle";
+import { MODEL_LIFECYCLE_ACTIVE } from "../model/ModelLifecycle";
 import type { ModelConfig, ModelPricing, ModelRecord } from "../model/ModelSchema";
 import type {
   AiProviderPreviewRunFn,
@@ -202,6 +204,17 @@ export abstract class AiProvider<TModelConfig extends ModelConfig = ModelConfig>
    */
   modelPricing(_model: ModelConfig): ModelPricing | undefined {
     return undefined;
+  }
+
+  /**
+   * Where the vendor says `model` stands on the day of `now`: active,
+   * deprecated, answered by another model, or retired. Read live rather than
+   * stored on the record, because a saved model's status changes with no edit
+   * to it. The base answer is `active`, which is right for every local runtime:
+   * a downloaded model is not withdrawn.
+   */
+  modelLifecycle(_model: ModelConfig, _now?: Date | undefined): ModelLifecycleState {
+    return MODEL_LIFECYCLE_ACTIVE;
   }
 
   /**

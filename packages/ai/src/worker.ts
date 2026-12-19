@@ -25,6 +25,7 @@ export * from "./task/ToolCallingUtils";
 export * from "./task/MessageConversion";
 
 export * from "./model/ModelSchema";
+export * from "./model/ModelLifecycle";
 export * from "./model/ModelPricing";
 export * from "./model/ModelProfile";
 

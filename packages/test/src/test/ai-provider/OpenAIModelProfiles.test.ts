@@ -5,7 +5,10 @@
  */
 
 import {
+  getOpenAiModelLifecycle,
   getOpenAiModelPricing,
+  OPENAI_FALLBACK,
+  OPENAI_MODEL_LIFECYCLE,
   OPENAI_PRICING,
   openaiEffortPolicy,
   _testOnly as openai,
@@ -57,6 +60,11 @@ describeModelProfileContract({
     ["chatgpt-4o-latest", "default", false],
     ["mystery", "default", false],
   ],
+  lifecycle: {
+    table: OPENAI_MODEL_LIFECYCLE,
+    resolve: getOpenAiModelLifecycle,
+    fallback: OPENAI_FALLBACK.map((m) => m.value),
+  },
   agrees: (name, profile, recognized) => {
     const model = gpt(name);
     const effort = openaiEffortPolicy(model).supported;

@@ -6,9 +6,12 @@
 
 import {
   DEEPSEEK_DEFAULT_REASONING_ALLOWANCE,
-  DEEPSEEK_PRICING,
+  DEEPSEEK_FALLBACK,
+  DEEPSEEK_MODEL_LIFECYCLE,
   DeepSeek_ModelSearch_Stream,
+  DEEPSEEK_PRICING,
   deepseekEffortPolicy,
+  getDeepSeekModelLifecycle,
   getDeepSeekModelPricing,
   reasoningParams,
   resolveMaxTokens,
@@ -56,6 +59,11 @@ describeModelProfileContract({
     ["deepseek-coder", "family", true],
     ["llama-3-70b", "default", false],
   ],
+  lifecycle: {
+    table: DEEPSEEK_MODEL_LIFECYCLE,
+    resolve: getDeepSeekModelLifecycle,
+    fallback: DEEPSEEK_FALLBACK.map((m) => m.value),
+  },
   agrees: (name, profile, recognized) => {
     expect(deepseekEffortPolicy(ds(name)).supported.length > 0).toBe(profile.reasoning);
     expect(reasoningParams(ds(name, { effort: "high" }))).toEqual(

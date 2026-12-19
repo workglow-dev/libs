@@ -5,10 +5,13 @@
  */
 
 import {
+  getMetaModelLifecycle,
   getMetaModelPricing,
   getMetaReasoningEffort,
-  META_PRICING,
+  META_FALLBACK,
+  META_MODEL_LIFECYCLE,
   Meta_ModelSearch_Stream,
+  META_PRICING,
   metaEffortPolicy,
   _testOnly as meta,
 } from "@workglow/meta/ai";
@@ -55,13 +58,21 @@ describeModelProfileContract({
     ["muse-spark-1.4", "family", true],
     ["muse-spark-1.4-contributor", "family", true],
     ["muse-wonder-1.1", "family", true],
-    ["muse-ember-1.1", "family", true],
+    ["muse-ember-1.2", "family", true],
     ["muse-image-1.0", "family", true],
+    ["muse-image-2.0", "family", true],
+    ["muse-video-2.0", "family", true],
+    ["muse-realtime-voice-1.0", "family", true],
     ["muse-voice-transcribe-1.0", "family", true],
     ["sam-3.1", "family", true],
     ["Llama-4-Maverick-17B-128E-Instruct-FP8", "default", false],
     ["grok-4", "default", false],
   ],
+  lifecycle: {
+    table: META_MODEL_LIFECYCLE,
+    resolve: getMetaModelLifecycle,
+    fallback: META_FALLBACK.map((m) => m.value),
+  },
   agrees: (name, profile, recognized) => {
     const chat = profile.kind === "chat" ? profile : undefined;
     const reasons = chat?.reasoning === true;
@@ -106,8 +117,30 @@ describe("Meta profile invariants", () => {
     expect(getMetaModelPricing("muse-spark-1.3")?.input).toBe(1.25);
   });
 
-  it("carries Muse Ember's long-context card as a usage tier", () => {
+  it("carries Muse Ember 1.0's long-context card as a usage tier", () => {
     const tiers = getMetaModelPricing("muse-ember-1.0")?.usageTiers ?? [];
     expect(tiers.map((t) => t.pricing.input)).toEqual([0.1, 0.3]);
+  });
+
+  it("prices Muse Ember 1.1 at one rate whatever the context length", () => {
+    const card = getMetaModelPricing("muse-ember-1.1");
+    expect(card).toMatchObject({ input: 0.07, output: 0.35, cached: 0.002 });
+    expect(card?.usageTiers).toBeUndefined();
+  });
+
+  it("does not take a video or realtime voice model for a chat model", () => {
+    for (const id of ["muse-video-2.0", "muse-realtime-voice-1.0"]) {
+      expect([id, resolveMetaProfile(id).profile.kind]).toEqual([id, "other"]);
+    }
+  });
+
+  it("offers no retired contributor variant in the fallback list", async () => {
+    let ids: readonly string[] = [];
+    await Meta_ModelSearch_Stream({ query: "" } as never, undefined, undefined as never, (ev) => {
+      if (ev.type === "finish")
+        ids = (ev.data as { results: { id: string }[] }).results.map((r) => r.id);
+    });
+    expect(ids).toContain("muse-ember-1.1");
+    expect(ids.filter((id) => id.endsWith("-contributor"))).toEqual([]);
   });
 });

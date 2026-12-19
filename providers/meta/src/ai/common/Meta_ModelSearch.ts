@@ -10,12 +10,16 @@ import type {
   ModelSearchTaskInput,
   ModelSearchTaskOutput,
 } from "@workglow/ai";
-import { filterLabeledModelsByQuery } from "@workglow/ai/provider-utils";
+import {
+  applyModelLifecycleToSearchResults,
+  filterLabeledModelsByQuery,
+} from "@workglow/ai/provider-utils";
 import type { Capability } from "@workglow/ai/worker";
 import { stampEffortOptions } from "@workglow/ai/worker";
 import { getClient } from "./Meta_Client";
 import { META } from "./Meta_Constants";
 import { metaEffortPolicy } from "./Meta_EffortPolicy";
+import { getMetaModelLifecycle } from "./Meta_ModelLifecycle";
 import { resolveMetaProfile, metaProfileCapabilities } from "./Meta_ModelProfiles";
 
 interface MetaModelListItem {
@@ -24,13 +28,12 @@ interface MetaModelListItem {
   readonly description?: string;
 }
 
-const META_FALLBACK: Array<{ label: string; value: string }> = [
+export const META_FALLBACK: ReadonlyArray<{ readonly label: string; readonly value: string }> = [
   { label: "muse-spark-1.3", value: "muse-spark-1.3" },
   { label: "muse-spark-1.2", value: "muse-spark-1.2" },
   { label: "muse-spark-1.1", value: "muse-spark-1.1" },
-  { label: "muse-spark-1.3-contributor", value: "muse-spark-1.3-contributor" },
-  { label: "muse-spark-1.2-contributor", value: "muse-spark-1.2-contributor" },
   { label: "muse-wonder-1.0", value: "muse-wonder-1.0" },
+  { label: "muse-ember-1.1", value: "muse-ember-1.1" },
   { label: "muse-ember-1.0", value: "muse-ember-1.0" },
 ];
 
@@ -85,10 +88,11 @@ export const Meta_ModelSearch_Stream: AiProviderRunFn<
 > = async (input, _model, _signal, emit) => {
   let models: MetaModelListItem[];
   if (!input.credential_key) {
-    models = META_FALLBACK;
+    models = [...META_FALLBACK];
   } else {
     models = await listMetaModels(input.credential_key);
   }
   models = filterLabeledModelsByQuery(models, input.query);
-  emit({ type: "finish", data: { results: mapModelList(models) } });
+  const results = applyModelLifecycleToSearchResults(mapModelList(models), getMetaModelLifecycle);
+  emit({ type: "finish", data: { results } });
 };

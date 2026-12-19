@@ -5,9 +5,12 @@
  */
 
 import {
-  ANTHROPIC_PRICING,
+  ANTHROPIC_FALLBACK,
+  ANTHROPIC_MODEL_LIFECYCLE,
   Anthropic_ModelSearch_Stream,
+  ANTHROPIC_PRICING,
   anthropicEffortPolicy,
+  getAnthropicModelLifecycle,
   getAnthropicModelPricing,
   _testOnly as anthropic,
 } from "@workglow/anthropic/ai";
@@ -74,6 +77,11 @@ describeModelProfileContract({
     ["claude-2.1", "default", true],
     ["mystery", "default", false],
   ],
+  lifecycle: {
+    table: ANTHROPIC_MODEL_LIFECYCLE,
+    resolve: getAnthropicModelLifecycle,
+    fallback: ANTHROPIC_FALLBACK.map((m) => m.value),
+  },
   agrees: (name, profile, recognized) => {
     const model = claude(name);
     expect(resolveAnthropicOutputFormatSupport(model).value).toBe(profile.supportsOutputFormat);

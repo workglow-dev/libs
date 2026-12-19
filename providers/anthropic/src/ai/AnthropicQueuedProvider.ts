@@ -4,7 +4,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { Capability, ModelEffortPolicy, ModelPricing, ModelRecord } from "@workglow/ai";
+import type {
+  Capability,
+  ModelEffortPolicy,
+  ModelLifecycleState,
+  ModelPricing,
+  ModelRecord,
+} from "@workglow/ai";
 import { AiProvider } from "@workglow/ai";
 import { createCloudProviderClass } from "@workglow/ai/provider-utils";
 import {
@@ -14,6 +20,7 @@ import {
 import { ANTHROPIC } from "./common/Anthropic_Constants";
 import { anthropicEffortPolicy } from "./common/Anthropic_EffortPolicy";
 import type { AnthropicModelConfig } from "./common/Anthropic_ModelSchema";
+import { getAnthropicModelLifecycle } from "./common/Anthropic_ModelLifecycle";
 import { getAnthropicModelPricing } from "./common/Anthropic_Pricing";
 
 /**
@@ -43,6 +50,14 @@ export class AnthropicQueuedProvider extends createCloudProviderClass<AnthropicM
   override modelPricing(model: AnthropicModelConfig): ModelPricing | undefined {
     const modelName = (model.provider_config?.model_name as string | undefined) ?? model.model_id;
     return getAnthropicModelPricing(modelName);
+  }
+
+  override modelLifecycle(
+    model: AnthropicModelConfig,
+    now?: Date | undefined
+  ): ModelLifecycleState {
+    const modelName = (model.provider_config?.model_name as string | undefined) ?? model.model_id;
+    return getAnthropicModelLifecycle(modelName, now);
   }
 
   protected override workerRunFnSpecs(): readonly { serves: readonly Capability[] }[] {

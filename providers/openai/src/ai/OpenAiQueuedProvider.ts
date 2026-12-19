@@ -4,13 +4,20 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { Capability, ModelEffortPolicy, ModelPricing, ModelRecord } from "@workglow/ai";
+import type {
+  Capability,
+  ModelEffortPolicy,
+  ModelLifecycleState,
+  ModelPricing,
+  ModelRecord,
+} from "@workglow/ai";
 import { AiProvider } from "@workglow/ai";
 import { createCloudProviderClass } from "@workglow/ai/provider-utils";
 import { inferOpenAiCapabilities, openAiWorkerRunFnSpecs } from "./common/OpenAI_Capabilities";
 import { OPENAI } from "./common/OpenAI_Constants";
 import { openaiEffortPolicy } from "./common/OpenAI_EffortPolicy";
 import type { OpenAiModelConfig } from "./common/OpenAI_ModelSchema";
+import { getOpenAiModelLifecycle } from "./common/OpenAI_ModelLifecycle";
 import { getOpenAiModelPricing } from "./common/OpenAI_Pricing";
 
 /**
@@ -34,6 +41,11 @@ export class OpenAiQueuedProvider extends createCloudProviderClass<OpenAiModelCo
   override modelPricing(model: OpenAiModelConfig): ModelPricing | undefined {
     const modelName = (model.provider_config?.model_name as string | undefined) ?? model.model_id;
     return getOpenAiModelPricing(modelName);
+  }
+
+  override modelLifecycle(model: OpenAiModelConfig, now?: Date | undefined): ModelLifecycleState {
+    const modelName = (model.provider_config?.model_name as string | undefined) ?? model.model_id;
+    return getOpenAiModelLifecycle(modelName, now);
   }
 
   protected override workerRunFnSpecs(): readonly { serves: readonly Capability[] }[] {
