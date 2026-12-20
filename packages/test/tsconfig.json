@@ -31,6 +31,7 @@
     { "path": "../../providers/deepseek" },
     { "path": "../../providers/electron" },
     { "path": "../../providers/google-gemini" },
+    { "path": "../../providers/huggingface-diffusers" },
     { "path": "../../providers/huggingface-inference" },
     { "path": "../../providers/huggingface-transformers" },
     { "path": "../../providers/llamacpp-server" },

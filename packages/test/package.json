@@ -49,6 +49,7 @@
     "@workglow/duckdb": "workspace:*",
     "@workglow/electron": "workspace:*",
     "@workglow/google-gemini": "workspace:*",
+    "@workglow/huggingface-diffusers": "workspace:*",
     "@workglow/huggingface-inference": "workspace:*",
     "@workglow/huggingface-transformers": "workspace:*",
     "@workglow/indexeddb": "workspace:*",

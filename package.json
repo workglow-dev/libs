@@ -82,6 +82,8 @@
     "node-llama-cpp": "^3.22.4",
     "needle-rs": "^0.3.1",
     "@huggingface/inference": "4.14.3",
+    "@huggingface/diffusers": "0.0.1-preview.2",
+    "webgpu": "0.6.2",
     "ollama": "^0.6.4",
     "openai": "^7.80.0",
     "tiktoken": "^1.0.22",

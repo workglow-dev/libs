@@ -449,7 +449,8 @@ the provider, the query and a plausible result set with the restriction gone.
 
 Standalone packages with optional peer deps, each exposing `./ai` (main thread) and
 `./ai-runtime` (worker/inline): anthropic, openai, google-gemini, xai, meta, deepseek, ollama,
-huggingface-transformers, huggingface-inference, node-llama-cpp, tf-mediapipe, chrome-ai.
+huggingface-transformers, huggingface-inference, huggingface-diffusers, node-llama-cpp, tf-mediapipe,
+chrome-ai.
 Shared cloud helpers live in `@workglow/ai/provider-utils`.
 
 **Every per-model decision reads one profile.** Each provider has a `<Prefix>_ModelProfiles.ts`
@@ -492,6 +493,19 @@ the json-mode / rewriter / summary capabilities, whose run-fns drive a text pipe
 Its profile kind is `vision-language`, and for HFT the `pipeline` a record loads with outranks
 both its `pipeline_task` hint and its name: an image-text-to-text load is one whatever it is
 called, and any other load is never one, because it runs text-only.
+
+**HF Diffusers (`@workglow/huggingface-diffusers`) owns a pipeline cache, not a client.** A
+Diffusers.js pipeline is several GB on the GPU, so it is loaded once, kept resident (one at a time
+by default, `maxPipelines`), and released by `model.dispose` when the run's resource scope says so:
+a host wanting a pipeline warm across runs picks an inactivity dispose strategy. The SDK keeps a
+load's `signal` for the pipeline's whole life, so the cache owns that controller and a run's signal
+only ever reaches a call; the last run waiting on a load abandons it. A pipeline takes one call at a
+time, chained so a run giving up in the queue cannot start the next beside a running one. On Node
+and Bun, `ensureHfdRuntime` installs the `webgpu` addon as `navigator.gpu` and an in-memory
+IndexedDB (`fake-indexeddb`), the only store the SDK caches weights in; a non-offloading pipeline's
+weight ranges are dropped from it once loaded, since the GPU holds them. `model.download-remove`
+deletes the cached ranges by Hub URL prefix from the SDK's databases, which it opens exactly as the
+SDK does: there is no public eviction.
 
 **`*_JobRunFns.ts` runs inside a worker** with its own `globalServiceRegistry`. Never read
 main-thread state (credential stores, service registries) there — resolve it in the task
