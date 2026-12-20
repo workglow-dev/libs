@@ -1,5 +1,13 @@
 # @workglow/ai
 
+## 0.6.19
+
+### Features
+
+#### ai
+
+- a model lifecycle table, read live, for every cloud provider
+
 ## 0.6.18
 
 ### Features

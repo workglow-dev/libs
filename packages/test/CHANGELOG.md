@@ -1,5 +1,27 @@
 # @workglow/test
 
+## 0.6.19
+
+### Features
+
+#### ai
+
+- a model lifecycle table, read live, for every cloud provider
+
+#### providers
+
+- add Gemini Helium, Nano Banana 3 and Muse Ember 1.1
+
+### Bug Fixes
+
+#### huggingface-inference
+
+- move @huggingface/inference to 4.14.2
+
+#### gemini
+
+- bill the Dec 1 price changes
+
 ## 0.6.18
 
 ### Features

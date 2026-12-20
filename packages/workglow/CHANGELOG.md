@@ -1,5 +1,9 @@
 # workglow
 
+## 0.6.19
+
+_No changes in this package._
+
 ## 0.6.18
 
 ### Features
