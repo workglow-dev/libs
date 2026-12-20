@@ -106,5 +106,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
       - run: bun install --frozen-lockfile
       - run: bun run build
+      - name: npm version
+        run: npm --version
       - name: Publish ${{ needs.plan.outputs.tag }}
         run: bun ./scripts/publish-workspaces.ts --oidc
+        env:
+          # A failed OIDC exchange falls back to token auth and surfaces only as
+          # ENEEDAUTH; npm logs the registry's reason for refusing the exchange
+          # at verbose, and the script prints a failed package's npm output.
+          NPM_CONFIG_LOGLEVEL: verbose
