@@ -1,5 +1,27 @@
 # @workglow/web
 
+## 0.6.21
+
+### Chores
+
+- update deps
+- release 0.6.20 for 51 packages
+- update deps
+
+### Updated Dependencies
+
+- `@codemirror/view`: 6.44.3
+- `@lezer/common`: 1.5.7
+- `@lezer/lr`: 1.4.14
+- `@uiw/codemirror-theme-vscode`: ^4.25.15
+- `@uiw/react-codemirror`: ^4.25.15
+- `react-resizable-panels`: ^4.27.7
+- `tailwind-merge`: ^3.7.3
+- `@vitejs/plugin-react`: ^6.3.1
+- `jsdom`: ^31.3.0
+- `rollup-plugin-visualizer`: ^7.3.0
+- `vite`: ^8.4.5
+
 ## 0.6.20
 
 ### Chores

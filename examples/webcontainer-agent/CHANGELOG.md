@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.21
+
+### Chores
+
+- update deps
+- release 0.6.20 for 51 packages
+- update deps
+
+### Updated Dependencies
+
+- `vite`: ^8.4.5
+
 ## 0.6.20
 
 ### Chores

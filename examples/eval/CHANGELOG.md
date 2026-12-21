@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.21
+
+### Chores
+
+- update deps
+- release 0.6.20 for 51 packages
+- update deps
+
+### Updated Dependencies
+
+- `hyparquet`: ^1.35.3
+- `hyparquet-compressors`: ^1.1.5
+
 ## 0.6.20
 
 ### Chores

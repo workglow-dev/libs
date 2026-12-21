@@ -1,5 +1,22 @@
 # @workglow/tasks
 
+## 0.6.21
+
+### Bug Fixes
+
+- clear new void-operator lint errors and re-baseline typecheck budget
+- clear TS 7 type-build errors in task-graph and tasks
+
+### Chores
+
+- release 0.6.20 for 51 packages
+- update deps
+
+### Updated Dependencies
+
+- `undici`: ^8.14.1
+- `@types/papaparse`: ^5.5.3
+
 ## 0.6.20
 
 ### Chores

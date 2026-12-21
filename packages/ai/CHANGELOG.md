@@ -1,5 +1,15 @@
 # @workglow/ai
 
+## 0.6.21
+
+### Bug Fixes
+
+- clear new void-operator lint errors and re-baseline typecheck budget
+
+### Chores
+
+- release 0.6.20 for 51 packages
+
 ## 0.6.20
 
 _No changes in this package._

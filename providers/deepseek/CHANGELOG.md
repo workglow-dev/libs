@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.21
+
+### Bug Fixes
+
+#### providers
+
+- export the model lifecycle from the browser ./ai entries
+
+### Chores
+
+- release 0.6.20 for 51 packages
+
 ## 0.6.20
 
 ### Bug Fixes

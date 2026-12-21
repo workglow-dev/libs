@@ -1,5 +1,16 @@
 # @workglow/util
 
+## 0.6.21
+
+### Bug Fixes
+
+- clear oxlint errors blocking format
+
+### Chores
+
+- release 0.6.20 for 51 packages
+- update deps
+
 ## 0.6.20
 
 ### Chores

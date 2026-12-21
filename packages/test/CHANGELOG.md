@@ -1,5 +1,23 @@
 # @workglow/test
 
+## 0.6.21
+
+### Bug Fixes
+
+#### providers
+
+- export the model lifecycle from the browser ./ai entries
+
+### Chores
+
+- update deps
+- release 0.6.20 for 51 packages
+- update deps
+
+### Updated Dependencies
+
+- `miniflare`: ^5.20261217.0
+
 ## 0.6.20
 
 ### Bug Fixes

@@ -1,5 +1,16 @@
 # workglow
 
+## 0.6.21
+
+### Chores
+
+- release 0.6.20 for 51 packages
+- update deps
+
+### Updated Dependencies
+
+- `tslog`: ^5.5.1
+
 ## 0.6.20
 
 ### Chores

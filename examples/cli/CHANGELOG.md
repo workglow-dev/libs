@@ -1,5 +1,21 @@
 # @workglow/cli
 
+## 0.6.21
+
+### Bug Fixes
+
+- clear oxlint errors blocking format
+
+### Chores
+
+- release 0.6.20 for 51 packages
+- update deps
+
+### Updated Dependencies
+
+- `@napi-rs/keyring`: ^2.1.3
+- `preact`: ^11.3.0
+
 ## 0.6.20
 
 ### Chores

@@ -1,5 +1,11 @@
 # @workglow/knowledge-base
 
+## 0.6.21
+
+### Chores
+
+- release 0.6.20 for 51 packages
+
 ## 0.6.20
 
 _No changes in this package._
