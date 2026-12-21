@@ -12,6 +12,9 @@ import { _testOnly as meta } from "@workglow/meta/ai";
 import { _testOnly as ollama } from "@workglow/ollama/ai";
 import { _testOnly as openai } from "@workglow/openai/ai";
 import { _testOnly as xai } from "@workglow/xai/ai";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const DAY = new Date("2026-12-18T12:00:00Z");
@@ -84,5 +87,27 @@ describe("provider modelLifecycle", () => {
     expect(provider.modelLifecycle(model(provider.name, "llama3.2"), DAY)).toEqual({
       status: "active",
     });
+  });
+});
+
+describe("provider browser entries", () => {
+  // A provider with an `index.browser.ts` serves it to bundlers resolving the
+  // `browser` condition of `./ai`, so an export missing there is missing from
+  // every browser build even though the Node entry and its tests have it.
+  const providersDir = fileURLToPath(new URL("../../../../../providers/", import.meta.url));
+  const withBrowserEntry = readdirSync(providersDir).filter((name) =>
+    existsSync(join(providersDir, name, "src", "ai", "index.browser.ts"))
+  );
+
+  it("finds the providers that ship a browser entry", () => {
+    expect(withBrowserEntry).toEqual(expect.arrayContaining(["deepseek", "meta", "openai", "xai"]));
+  });
+
+  it.each(withBrowserEntry)("%s exports the same lifecycle module from both entries", (name) => {
+    const lifecycleExport = (file: string): readonly string[] =>
+      readFileSync(join(providersDir, name, "src", "ai", file), "utf8")
+        .split("\n")
+        .filter((line) => /^export \* from "\.\/common\/\w+_ModelLifecycle";$/.test(line));
+    expect(lifecycleExport("index.browser.ts")).toEqual(lifecycleExport("index.ts"));
   });
 });

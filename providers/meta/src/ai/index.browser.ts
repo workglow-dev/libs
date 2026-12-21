@@ -15,5 +15,6 @@ export {
 export * from "./common/Meta_Constants";
 export { metaEffortPolicy } from "./common/Meta_EffortPolicy";
 export * from "./common/Meta_ModelSchema";
+export * from "./common/Meta_ModelLifecycle";
 export * from "./common/Meta_Pricing";
 export * from "./registerMeta";
