@@ -881,7 +881,7 @@ export class Task<
     return next as DataPortSchema;
   }
 
-  protected static generateInputSchemaNode(schema: DataPortSchema) {
+  protected static generateInputSchemaNode(schema: DataPortSchema): SchemaNode {
     if (typeof schema === "boolean") {
       if (schema === false) {
         return compileSchema({ not: {} });
