@@ -55,7 +55,7 @@
   },
   "dependencies": {
     "ipaddr.js": "^2.5.0",
-    "undici": "^8.13.1"
+    "undici": "^8.14.1"
   },
   "peerDependencies": {
     "@workglow/task-graph": "workspace:*",
@@ -78,13 +78,13 @@
     }
   },
   "devDependencies": {
-    "@types/papaparse": "^5.5.2",
+    "@types/papaparse": "^5.5.3",
     "@workglow/job-queue": "workspace:*",
     "@workglow/storage": "workspace:*",
     "@workglow/task-graph": "workspace:*",
     "@workglow/util": "workspace:*"
   },
   "optionalDependencies": {
-    "papaparse": "^5.7.1"
+    "papaparse": "^5.7.2"
   }
 }
