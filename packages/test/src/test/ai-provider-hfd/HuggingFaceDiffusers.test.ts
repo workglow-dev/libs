@@ -16,6 +16,7 @@ import {
 } from "@workglow/huggingface-diffusers/ai";
 import type {
   IHfdLoadOptions,
+  IHfdLoadProgressEvent,
   IHfdRawImage,
   IHfdSdk,
 } from "@workglow/huggingface-diffusers/ai-runtime";
@@ -78,6 +79,8 @@ interface IFakeSdk extends IHfdSdk {
   /** Order of `load:<id>` / `dispose:<id>` events, to check eviction happens before a load. */
   readonly log: string[];
   availability: { ok: boolean; reason?: string };
+  /** Progress events each load reports, in order. */
+  progress: IHfdLoadProgressEvent[];
   /** When set, every load waits on it. */
   holdLoad: Promise<void> | undefined;
   /** When set, every call waits on it. */
@@ -92,6 +95,7 @@ function makeSdk(): IFakeSdk {
     pipelines: [],
     log: [],
     availability: { ok: true },
+    progress: [{ phase: "download", component: "transformer", loaded: 50, total: 100 }],
     holdLoad: undefined,
     holdCall: undefined,
     activeCalls: 0,
@@ -103,12 +107,7 @@ function makeSdk(): IFakeSdk {
     from_pretrained: vi.fn(async (id: string, options?: IHfdLoadOptions) => {
       sdk.loads.push({ loader, id, options });
       sdk.log.push(`load:${id}`);
-      options?.progress_callback?.({
-        phase: "download",
-        component: "transformer",
-        loaded: 50,
-        total: 100,
-      });
+      for (const event of sdk.progress) options?.progress_callback?.(event);
       if (sdk.holdLoad) await sdk.holdLoad;
       options?.signal?.throwIfAborted();
       const calls: Record<string, unknown>[] = [];
@@ -371,6 +370,32 @@ describe("HF Diffusers pipeline lifecycle", () => {
   it("reports load progress as phase events", async () => {
     const events = await generate(cfg(BONSAI));
     expect(events).toContainEqual({ type: "phase", message: "Downloading model", progress: 50 });
+  });
+
+  it("labels a load read back from the weight cache as loading, not downloading", async () => {
+    sdk.progress = [
+      { phase: "download", component: "transformer", loaded: 50, total: 100, fromCache: true },
+      { phase: "download", component: "transformer", loaded: 100, total: 100, fromCache: true },
+    ];
+    const events = await generate(cfg(BONSAI));
+    const labels = events.filter((e: any) => e.type === "phase").map((e: any) => e.message);
+    expect(labels).toContain("Loading model");
+    expect(labels).not.toContain("Downloading model");
+  });
+
+  it("switches to downloading once a byte comes off the network", async () => {
+    sdk.progress = [
+      { phase: "download", component: "transformer", loaded: 50, total: 100, fromCache: true },
+      { phase: "download", component: "transformer", loaded: 50, total: 100, fromCache: false },
+      { phase: "download", component: "transformer", loaded: 75, total: 100, fromCache: true },
+    ];
+    const events = await generate(cfg(BONSAI));
+    const phases = events.filter((e: any) => e.type === "phase" && e.progress !== undefined);
+    expect(phases).toEqual([
+      { type: "phase", message: "Loading model", progress: 50 },
+      { type: "phase", message: "Downloading model", progress: 50 },
+      { type: "phase", message: "Downloading model", progress: 75 },
+    ]);
   });
 
   it("joins a load already under way instead of starting a second", async () => {

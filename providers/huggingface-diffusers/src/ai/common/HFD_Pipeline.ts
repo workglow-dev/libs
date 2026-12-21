@@ -105,15 +105,25 @@ function broadcast(entry: IEntry, message: string, progress: number | undefined)
   }
 }
 
-/** Folds per-component byte counts into one percentage, at most once per whole percent. */
+/**
+ * Folds per-component byte counts into one percentage, at most once per whole percent.
+ *
+ * The SDK reports bytes read back from its weight cache through the same `download` phase as
+ * bytes off the network, flagging them `fromCache`. A load that has fetched nothing yet is
+ * labelled as loading rather than downloading: every load after the first reads only the cache,
+ * and calling that a download reads as the model being fetched again.
+ */
 function progressReporter(entry: IEntry): (event: IHfdLoadProgressEvent) => void {
   const components = new Map<string, { loaded: number; total: number }>();
   let last = -1;
+  let fetched = false;
   return (event) => {
     if (event.phase !== "download" && event.phase !== "loaded") return;
     if (typeof event.loaded !== "number" || typeof event.total !== "number" || event.total <= 0) {
       return;
     }
+    const wasFetched = fetched;
+    if (event.phase === "download" && event.fromCache !== true) fetched = true;
     components.set(event.component ?? "", { loaded: event.loaded, total: event.total });
     let loaded = 0;
     let total = 0;
@@ -122,9 +132,9 @@ function progressReporter(entry: IEntry): (event: IHfdLoadProgressEvent) => void
       total += c.total;
     }
     const percent = Math.floor((loaded / total) * 100);
-    if (percent === last) return;
+    if (percent === last && fetched === wasFetched) return;
     last = percent;
-    broadcast(entry, "Downloading model", percent);
+    broadcast(entry, fetched ? "Downloading model" : "Loading model", percent);
   };
 }
 
