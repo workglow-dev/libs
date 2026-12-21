@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.20
+
+### Chores
+
+- update deps
+
+### Updated Dependencies
+
+- `hyparquet`: ^1.35.2
+- `hyparquet-compressors`: ^1.1.5
+
 ## 0.6.19
 
 _No changes in this package._

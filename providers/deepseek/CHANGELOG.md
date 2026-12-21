@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.20
+
+### Bug Fixes
+
+#### providers
+
+- export the model lifecycle from the browser ./ai entries
+
 ## 0.6.19
 
 ### Features

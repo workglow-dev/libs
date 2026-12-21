@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.20
+
+### Chores
+
+- update deps
+
+### Updated Dependencies
+
+- `vite`: ^8.4.4
+
 ## 0.6.19
 
 _No changes in this package._

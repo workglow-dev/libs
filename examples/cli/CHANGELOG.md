@@ -1,5 +1,16 @@
 # @workglow/cli
 
+## 0.6.20
+
+### Chores
+
+- update deps
+
+### Updated Dependencies
+
+- `@napi-rs/keyring`: ^2.1.3
+- `preact`: ^11.3.0
+
 ## 0.6.19
 
 _No changes in this package._

@@ -1,5 +1,16 @@
 # @workglow/tasks
 
+## 0.6.20
+
+### Chores
+
+- update deps
+
+### Updated Dependencies
+
+- `undici`: ^8.14.1
+- `@types/papaparse`: ^5.5.3
+
 ## 0.6.19
 
 _No changes in this package._

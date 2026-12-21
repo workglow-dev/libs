@@ -2,7 +2,7 @@
   "name": "@workglow/agent-eval",
   "private": true,
   "type": "module",
-  "version": "0.6.19",
+  "version": "0.6.20",
   "repository": {
     "type": "git",
     "url": "https://github.com/workglow-dev/libs.git",

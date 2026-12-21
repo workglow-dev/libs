@@ -1,5 +1,15 @@
 # workglow
 
+## 0.6.20
+
+### Chores
+
+- update deps
+
+### Updated Dependencies
+
+- `tslog`: ^5.5.1
+
 ## 0.6.19
 
 _No changes in this package._
