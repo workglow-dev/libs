@@ -10,5 +10,6 @@ export { DEEPSEEK_ALLOWED_HOSTS, DEEPSEEK_DEFAULT_BASE_URL } from "./common/Deep
 export * from "./common/DeepSeek_Constants";
 export { deepseekEffortPolicy } from "./common/DeepSeek_EffortPolicy";
 export * from "./common/DeepSeek_ModelSchema";
+export * from "./common/DeepSeek_ModelLifecycle";
 export * from "./common/DeepSeek_Pricing";
 export * from "./registerDeepSeek";
