@@ -108,6 +108,8 @@ export function RailResizer({ side, width, otherWidth, onResize }: RailResizerPr
       aria-orientation="vertical"
       aria-label={`Resize ${side === "left" ? "commands" : "status"} panel`}
       aria-valuenow={Math.round(width)}
+      // A separator with aria-valuenow is a focusable widget per WAI-ARIA.
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
       tabIndex={0}
       data-dragging={drag ? "true" : undefined}
       onPointerDown={onPointerDown}

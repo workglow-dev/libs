@@ -57,7 +57,7 @@ describe("parseDotEnv", () => {
   });
 
   it("interprets escapes inside double-quoted values", () => {
-    const result = parseDotEnv('FOO="line1\\nline2\\ttab\\\"quote\\\\back"');
+    const result = parseDotEnv('FOO="line1\\nline2\\ttab\\"quote\\\\back"');
     expect(result.get("FOO")).toBe('line1\nline2\ttab"quote\\back');
   });
 

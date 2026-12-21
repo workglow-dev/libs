@@ -4,12 +4,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-declare global {
-  interface Math {
-    sumPrecise?(values: Iterable<number>): number;
-  }
-}
-
 function kahanSum(values: Iterable<number>): number {
   let sum = 0;
   let compensation = 0;
@@ -22,13 +16,12 @@ function kahanSum(values: Iterable<number>): number {
   return sum;
 }
 
-const nativeSumPrecise = typeof Math.sumPrecise === "function" ? Math.sumPrecise : undefined;
+const nativeSumPrecise = (Math as { sumPrecise?: (values: Iterable<number>) => number }).sumPrecise;
 
 /**
  * Sums numbers with improved precision compared to naive summation.
  * Uses {@link Math.sumPrecise} when available (Firefox 137+, Safari 26.2+),
  * otherwise falls back to Kahan compensated summation.
  */
-export const sumPrecise: (values: Iterable<number>) => number = nativeSumPrecise
-  ? nativeSumPrecise.bind(Math)
-  : kahanSum;
+export const sumPrecise: (values: Iterable<number>) => number =
+  typeof nativeSumPrecise === "function" ? nativeSumPrecise.bind(Math) : kahanSum;

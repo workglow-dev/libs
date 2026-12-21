@@ -805,6 +805,8 @@ export class Task<
    * and caches the schema first — e.g., due to cross-package static-method resolution
    * inconsistencies in bundled outputs.
    */
+  // Used via `ctor.getConfigSchemaNode()`, which the rule does not trace.
+  // eslint-disable-next-line no-unused-private-class-members
   private static getConfigSchemaNode(): SchemaNode | undefined {
     const schema = this.configSchema();
     if (!schema) return undefined;
@@ -879,7 +881,7 @@ export class Task<
     return next as DataPortSchema;
   }
 
-  protected static generateInputSchemaNode(schema: DataPortSchema) {
+  protected static generateInputSchemaNode(schema: DataPortSchema): SchemaNode {
     if (typeof schema === "boolean") {
       if (schema === false) {
         return compileSchema({ not: {} });
