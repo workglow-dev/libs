@@ -764,7 +764,7 @@
     },
     "providers/huggingface-diffusers": {
       "name": "@workglow/huggingface-diffusers",
-      "version": "0.6.20",
+      "version": "0.6.21",
       "devDependencies": {
         "@huggingface/diffusers": "catalog:",
         "@workglow/ai": "workspace:*",
