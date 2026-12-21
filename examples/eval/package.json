@@ -50,7 +50,7 @@
     "@huggingface/transformers": "catalog:",
     "@huggingface/transformers-structured-output": "catalog:",
     "commander": "catalog:",
-    "hyparquet": "^1.35.2",
+    "hyparquet": "^1.35.3",
     "hyparquet-compressors": "^1.1.5"
   },
   "publishConfig": {
