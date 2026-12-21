@@ -61,13 +61,15 @@ const _conforms: IBackendsTransport = {
   uninstall: (_backend: string): Promise<void> => Promise.resolve(),
 };
 
-// Silence `no-unused-vars` / `noUnusedLocals` on the type-only assertions.
-void _checkOptsWithCtx;
-void _checkOptsEmpty;
-void _checkOptsArbitrary;
-void _hasList;
-void _hasUninstall;
-void _conforms;
+// Exported so `noUnusedLocals` does not flag the type-only assertions.
+export {
+  _checkOptsArbitrary,
+  _checkOptsEmpty,
+  _checkOptsWithCtx,
+  _conforms,
+  _hasList,
+  _hasUninstall,
+};
 
 // Vitest requires at least one runtime test in the file.
 test("IBackendsTransport conformance compiles", () => {

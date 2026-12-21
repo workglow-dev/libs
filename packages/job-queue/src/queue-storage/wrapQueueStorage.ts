@@ -84,7 +84,7 @@ class WrappedClaim<Input, Output> implements IClaim<JobStorageFormat<Input, Outp
     abortRequested?: boolean;
     permanent?: boolean;
   }): Promise<void> {
-    void opts?.permanent; // hint — worker owns retry-vs-fail decision
+    // `opts.permanent` is only a hint: the worker owns the retry-vs-fail decision.
     // Do not fall back to current.error / current.error_code — those are the
     // prior attempt's values and the write must overwrite them on every fail.
     const error = opts?.error !== undefined ? opts.error : null;

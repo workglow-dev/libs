@@ -466,7 +466,6 @@ describe("Streaming backpressure and stress", () => {
       // Release the sink so the test exits cleanly.
       gateRelease?.();
       await r.ref();
-      void seen;
     }, 10_000);
 
     it("runs a 100MiB stream end-to-end through StreamProcessor with byte-bounded backpressure", async () => {

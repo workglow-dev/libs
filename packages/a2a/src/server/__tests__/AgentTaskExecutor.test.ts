@@ -24,7 +24,9 @@ function recordingBus(): {
   let finishedCount = 0;
   const bus = {
     publish: (event: AgentExecutionEvent) => void events.push(event),
-    finished: () => void finishedCount++,
+    finished: () => {
+      finishedCount++;
+    },
     on: () => bus,
     off: () => bus,
     once: () => bus,

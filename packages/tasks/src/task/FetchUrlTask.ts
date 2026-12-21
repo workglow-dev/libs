@@ -1178,9 +1178,8 @@ export class FetchUrlTask<
    */
   protected async resolveFetchInput(
     input: FetchUrlTaskInput,
-    context: IExecuteContext
+    _context: IExecuteContext
   ): Promise<FetchUrlTaskInput> {
-    void context;
     return input;
   }
 

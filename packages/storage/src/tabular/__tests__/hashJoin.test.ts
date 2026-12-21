@@ -380,7 +380,7 @@ describe("runHashJoin", () => {
   });
 
   it("emits one row per matching right row when the right side is one-to-many", async () => {
-    const { deps, authors } = await fixtures();
+    const { deps } = await fixtures();
     // Two authors share a tenant, so joining on `tenant` alone makes the right
     // side one-to-many: every left row fans out across its matches.
     const rows = await runHashJoin(deps, {
@@ -392,7 +392,6 @@ describe("runHashJoin", () => {
     expect(ids(rows)).toEqual(["p1:a1", "p1:a2"]);
     // The same left row is reported once per match, not collapsed to one.
     expect(rows.map((r) => r.left.id)).toEqual(["p1", "p1"]);
-    void authors;
   });
 
   it("falls back to the whole budget when no column needs an in-list", () => {

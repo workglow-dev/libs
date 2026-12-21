@@ -266,8 +266,7 @@ describe("collectStream", () => {
     // Unknown string must not be assignable to Capability.
     // @ts-expect-error — "unknown.capability" is not a valid Capability key.
     const invalid: Capability = "unknown.capability";
-    // Suppress "unused variable" warning — the value is intentionally unused.
-    void invalid;
+    expect(invalid).toBe("unknown.capability");
 
     // Runtime guard: expectTypeOf confirms the type is not `string`.
     expectTypeOf<Capability>().not.toEqualTypeOf<string>();

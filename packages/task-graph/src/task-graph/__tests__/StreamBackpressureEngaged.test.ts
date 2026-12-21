@@ -240,7 +240,7 @@ describe("no-accumulation passthrough backpressure", () => {
 
   it("parks a fast producer to the slow consumer's read rate (peak lead bounded)", async () => {
     const meter = new RunMeter();
-    const { graph, edge, consumer } = buildGraph(meter);
+    const { graph, edge } = buildGraph(meter);
     const runner = new TaskGraphRunner(graph);
     const results = await runner.runGraph(
       {},
@@ -261,7 +261,6 @@ describe("no-accumulation passthrough backpressure", () => {
     const consumerResult = results.find((r) => r.id === "consumer");
     expect((consumerResult!.data as Out).text).toBe(expectedText());
     expect(meter.consumedBytes).toBe(TOTAL_BYTES);
-    void consumer;
   }, 20_000);
 
   it("with noAccumulation off, the producer runs free and the edge materializes", async () => {
