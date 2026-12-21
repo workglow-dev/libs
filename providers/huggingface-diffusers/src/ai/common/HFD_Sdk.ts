@@ -94,10 +94,13 @@ export interface IHfdSdk {
 let _loadPromise: Promise<IHfdSdk> | undefined;
 let _sdkOverride: IHfdSdk | undefined;
 
-// The specifier stays a string literal at the call site: bundlers resolve it there.
+// The specifier stays a string literal at the call site, with no `@vite-ignore`: an app bundling
+// a worker (Vite, Rolldown) must resolve and chunk the SDK here, and a host loading this source
+// directly (linked into an app in development) would otherwise leave a bare specifier the browser
+// cannot load.
 export async function loadHfdSdk(): Promise<IHfdSdk> {
   if (_sdkOverride) return _sdkOverride;
-  _loadPromise ??= import(/* @vite-ignore */ "@huggingface/diffusers")
+  _loadPromise ??= import("@huggingface/diffusers")
     .then((mod) => mod as unknown as IHfdSdk)
     .catch(() => {
       _loadPromise = undefined;
@@ -109,8 +112,8 @@ export async function loadHfdSdk(): Promise<IHfdSdk> {
 }
 
 /**
- * @internal Test-only injection point. The dynamic `import()` in {@link loadHfdSdk} carries a
- * `@vite-ignore` directive, so `vi.mock` cannot intercept it; tests set a fake SDK here instead.
+ * @internal Test-only injection point: a test swaps the SDK between cases here rather than
+ * through a hoisted module mock, which runs once per file and only under Vitest.
  */
 export function _setHfdSdkForTesting(sdk: IHfdSdk | undefined): void {
   _sdkOverride = sdk;
