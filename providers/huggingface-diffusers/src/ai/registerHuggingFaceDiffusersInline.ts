@@ -7,6 +7,7 @@
 import type { AiProviderRegisterOptions } from "@workglow/ai";
 import { registerProviderInline } from "@workglow/ai/provider-utils";
 import { registerHfdImageValidator } from "./common/HFD_ImageValidation";
+import { closeHfdDiskCache } from "./common/HFD_DiskCache";
 import type { IHfdProviderOptions } from "./common/HFD_JobRunFns";
 import { buildHfdRunFns } from "./common/HFD_JobRunFns";
 import { clearHfdPipelines } from "./common/HFD_Pipeline";
@@ -22,14 +23,15 @@ export interface IRegisterHuggingFaceDiffusersInlineOptions
 export async function registerHuggingFaceDiffusersInline(
   options: IRegisterHuggingFaceDiffusersInlineOptions = {}
 ): Promise<void> {
-  const { maxPipelines, dawnFlags, ...registerOptions } = options;
+  const { maxPipelines, dawnFlags, cacheDir, ...registerOptions } = options;
   registerHfdImageValidator();
   const provider = new HuggingFaceDiffusersQueuedProvider(
-    buildHfdRunFns({ maxPipelines, dawnFlags })
+    buildHfdRunFns({ maxPipelines, dawnFlags, cacheDir })
   );
   const baseDispose = provider.dispose.bind(provider);
   provider.dispose = async () => {
     await clearHfdPipelines();
+    closeHfdDiskCache();
     await baseDispose();
   };
   await registerProviderInline(provider, "HuggingFaceDiffusers", registerOptions);

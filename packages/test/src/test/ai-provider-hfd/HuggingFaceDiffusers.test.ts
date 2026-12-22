@@ -26,6 +26,7 @@ import {
   _setHfdSdkForTesting,
   buildHfdRunFns,
   clearHfdPipelines,
+  closeHfdDiskCache,
   configureHfdPipelineCache,
   HFD_Download,
   HFD_DownloadRemove,
@@ -41,6 +42,9 @@ import {
 import { PermanentJobError } from "@workglow/job-queue";
 import { imageValueFromBuffer, isNodeImageValue } from "@workglow/util/media";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
+import { promises as fs } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { HuggingFaceDiffusersQueuedProvider, HFD_RUN_FN_SPECS } = _testOnly;
@@ -81,6 +85,8 @@ interface IFakeSdk extends IHfdSdk {
   availability: { ok: boolean; reason?: string };
   /** Progress events each load reports, in order. */
   progress: IHfdLoadProgressEvent[];
+  /** Runs during each load, where the SDK would read the checkpoint's files. */
+  readFiles: (() => Promise<void>) | undefined;
   /** When set, every load waits on it. */
   holdLoad: Promise<void> | undefined;
   /** When set, every call waits on it. */
@@ -96,6 +102,7 @@ function makeSdk(): IFakeSdk {
     log: [],
     availability: { ok: true },
     progress: [{ phase: "download", component: "transformer", loaded: 50, total: 100 }],
+    readFiles: undefined,
     holdLoad: undefined,
     holdCall: undefined,
     activeCalls: 0,
@@ -107,6 +114,7 @@ function makeSdk(): IFakeSdk {
     from_pretrained: vi.fn(async (id: string, options?: IHfdLoadOptions) => {
       sdk.loads.push({ loader, id, options });
       sdk.log.push(`load:${id}`);
+      await sdk.readFiles?.();
       for (const event of sdk.progress) options?.progress_callback?.(event);
       if (sdk.holdLoad) await sdk.holdLoad;
       options?.signal?.throwIfAborted();
@@ -760,6 +768,121 @@ describe("HF Diffusers weight cache", () => {
     await seedFile(bonsaiFile, 1000, [[8, 1000]]);
     await generate(cfg(BONSAI));
     expect(await storeCounts()).toEqual({ chunks: 1, meta: 1 });
+  });
+});
+
+describe("HF Diffusers weights on disk", () => {
+  const file = `${hfdRepoUrlPrefix(BONSAI)}main/transformer/model.safetensors`;
+  const originalFetch = globalThis.fetch;
+  const model = cfg(BONSAI);
+  let cacheDir = "";
+  let online = true;
+
+  /** The Hub and its CDN, for one 1000-byte file. */
+  const network = async (input: unknown, init?: RequestInit): Promise<Response> => {
+    if (!online) throw new TypeError("fetch failed");
+    if (init?.method === "HEAD") {
+      return new Response(null, {
+        headers: { "x-linked-etag": `"v1"`, "x-linked-size": "1000", "x-seen": String(input) },
+      });
+    }
+    const [, begin, end] = /bytes=(\d+)-(\d+)/.exec(new Headers(init?.headers).get("range")!)!;
+    return new Response(new Uint8Array(Number(end) + 1 - Number(begin)), { status: 206 });
+  };
+
+  /** Forgets everything but the disk, as a restarted worker would. */
+  async function restart(): Promise<void> {
+    await clearHfdPipelines();
+    closeHfdDiskCache();
+    // Uninstalling follows the cache's own opening, a few microtasks on.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+
+  async function info(of: HfDiffusersModelConfig = model) {
+    const { events, emit } = collector();
+    await HFD_ModelInfo({ model: of } as any, of, signal(), emit);
+    return events.at(-1).data;
+  }
+
+  async function labels(of: HfDiffusersModelConfig = model): Promise<string[]> {
+    const { events, emit } = collector();
+    await HFD_Download({ model: of } as any, of, signal(), emit);
+    return events.filter((e) => e.progress !== undefined).map((e) => e.message);
+  }
+
+  beforeEach(async () => {
+    online = true;
+    globalThis.fetch = network as typeof fetch;
+    delete (globalThis as { indexedDB?: unknown }).indexedDB;
+    cacheDir = await fs.mkdtemp(path.join(tmpdir(), "hfd-provider-"));
+    _resetHfdRuntimeForTesting({ gpu: "native", weightCache: "disk" });
+    configureHfdPipelineCache({ maxPipelines: 1, cacheDir });
+    sdk.readFiles = async () => {
+      const response = await fetch(file, { headers: { range: "bytes=0-499" } });
+      await response.arrayBuffer();
+    };
+  });
+
+  afterEach(async () => {
+    await restart();
+    configureHfdPipelineCache({});
+    globalThis.fetch = originalFetch;
+    await fs.rm(cacheDir, { recursive: true, force: true });
+  });
+
+  it("loads offline after a restart, and says it is loading rather than downloading", async () => {
+    expect(await info()).toMatchObject({ is_cached: false, file_sizes: null });
+    expect(await labels()).toEqual(["Downloading model"]);
+    await restart();
+    online = false;
+    expect(await info()).toMatchObject({
+      is_cached: true,
+      is_loaded: false,
+      file_sizes: { [file]: 1000 },
+    });
+    expect(await labels()).toEqual(["Loading model"]);
+  });
+
+  it("does not report a load that failed partway as cached", async () => {
+    const read = sdk.readFiles!;
+    sdk.readFiles = async () => {
+      await read();
+      throw new Error("lost the connection");
+    };
+    await expect(labels()).rejects.toThrow("lost the connection");
+    expect(await info()).toMatchObject({ is_cached: false, file_sizes: { [file]: 1000 } });
+  });
+
+  it("tells quantizations of one repo apart", async () => {
+    await labels();
+    expect(await info(cfg(BONSAI, { dtype: "float16" }))).toMatchObject({ is_cached: true });
+    expect(await info(cfg(BONSAI, { gguf_file: "a.gguf" }))).toMatchObject({ is_cached: false });
+    expect(await info(cfg(BONSAI, { revision: "v2" }))).toMatchObject({ is_cached: false });
+  });
+
+  it("model.download-remove deletes the files", async () => {
+    await labels();
+    await HFD_DownloadRemove({ model } as any, model, signal(), () => {});
+    expect(await info()).toMatchObject({ is_cached: false, is_loaded: false, file_sizes: null });
+    expect(await fs.readdir(path.join(cacheDir, "v1", "loads"))).toEqual([]);
+  });
+
+  it("keeps a copy in memory only for an offloading pipeline", async () => {
+    await labels();
+    expect((globalThis as { indexedDB?: unknown }).indexedDB).toBeUndefined();
+    await labels(cfg(BONSAI, { cpu_offload: true }));
+    expect((globalThis as { indexedDB?: unknown }).indexedDB).toBeDefined();
+    await seedFile(file, 1000, [[0, 500]]);
+    await restart();
+    await labels();
+    expect(await storeCounts()).toEqual({ chunks: 0, meta: 1 });
+  });
+
+  it("leaves the global fetch alone without a cache folder", async () => {
+    configureHfdPipelineCache({ maxPipelines: 1 });
+    _resetHfdRuntimeForTesting({ gpu: "native", weightCache: "memory" });
+    await labels();
+    expect(globalThis.fetch).toBe(network);
   });
 });
 

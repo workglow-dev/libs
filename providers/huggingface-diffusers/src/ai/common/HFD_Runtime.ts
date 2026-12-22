@@ -12,10 +12,19 @@ export interface IHfdRuntimeOptions {
    * `["enable-dawn-features=allow_unsafe_apis"]`. Ignored where WebGPU is native.
    */
   readonly dawnFlags?: readonly string[] | undefined;
+  /**
+   * Folder that keeps model files between runs on Node and Bun, so a model is downloaded once
+   * and loads offline. Unset, weights live only in memory. Ignored in a browser, which has
+   * IndexedDB. Anyone who can read the folder can read what is in it, gated models included.
+   */
+  readonly cacheDir?: string | undefined;
 }
 
-/** Where the SDK's weight ranges go: the platform's IndexedDB, an in-memory copy, or nowhere. */
-export type HfdWeightCacheKind = "indexeddb" | "memory" | "none";
+/**
+ * Where the SDK's weights are kept: the platform's IndexedDB, files under `cacheDir`, an
+ * in-memory IndexedDB, or nowhere.
+ */
+export type HfdWeightCacheKind = "indexeddb" | "disk" | "memory" | "none";
 
 export interface IHfdRuntimeState {
   readonly gpu: "native" | "dawn";
@@ -46,7 +55,7 @@ const FAKE_INDEXEDDB_MODULE = "fake-indexeddb";
 let _runtime: Promise<IHfdRuntimeState> | undefined;
 let _state: IHfdRuntimeState | undefined;
 
-function isServerRuntime(): boolean {
+export function isHfdServerRuntime(): boolean {
   const proc = (globalThis as { process?: { versions?: { node?: string } } }).process;
   return typeof proc?.versions?.node === "string";
 }
@@ -80,9 +89,11 @@ async function installDawn(flags: readonly string[]): Promise<void> {
 /**
  * The SDK opens its weight cache only when `indexedDB` exists. A server has none, so an
  * in-memory one stands in: with it a load reads each range from the network once, and
- * `cpu_offload` can re-upload a component from it instead of downloading it again.
+ * `cpu_offload` can re-upload a component from it instead of downloading it again. With weights
+ * on disk only `cpu_offload` needs it, since the SDK offloads to IndexedDB and nothing else.
  */
-async function installMemoryIndexedDb(): Promise<HfdWeightCacheKind> {
+export async function ensureHfdMemoryStore(): Promise<HfdWeightCacheKind> {
+  if (typeof (globalThis as { indexedDB?: unknown }).indexedDB !== "undefined") return "memory";
   try {
     const mod = (await import(
       /* @vite-ignore */ FAKE_INDEXEDDB_MODULE
@@ -97,7 +108,7 @@ async function installMemoryIndexedDb(): Promise<HfdWeightCacheKind> {
 async function setUp(options: IHfdRuntimeOptions): Promise<IHfdRuntimeState> {
   let gpu: IHfdRuntimeState["gpu"] = "native";
   if (!navigatorGpu()) {
-    if (!isServerRuntime()) {
+    if (!isHfdServerRuntime()) {
       throw new PermanentJobError(
         "Hugging Face Diffusers needs WebGPU, which this browser does not expose (navigator.gpu)."
       );
@@ -114,16 +125,18 @@ async function setUp(options: IHfdRuntimeOptions): Promise<IHfdRuntimeState> {
     );
   }
   let weightCache: HfdWeightCacheKind = "indexeddb";
-  if (typeof (globalThis as { indexedDB?: unknown }).indexedDB === "undefined") {
-    weightCache = isServerRuntime() ? await installMemoryIndexedDb() : "none";
+  if (options.cacheDir !== undefined && isHfdServerRuntime()) {
+    weightCache = "disk";
+  } else if (typeof (globalThis as { indexedDB?: unknown }).indexedDB === "undefined") {
+    weightCache = isHfdServerRuntime() ? await ensureHfdMemoryStore() : "none";
   }
   return { gpu, weightCache };
 }
 
 /**
  * Makes WebGPU and a weight cache available to the SDK, once per thread. A browser's own
- * `navigator.gpu` and `indexedDB` are used as they are; Node and Bun get the `webgpu` addon
- * and an in-memory IndexedDB. A failure is not remembered, so a later call tries again.
+ * `navigator.gpu` and `indexedDB` are used as they are; Node and Bun get the `webgpu` addon and,
+ * unless weights are kept on disk, an in-memory IndexedDB. A failure is not remembered, so a later call tries again.
  */
 export async function ensureHfdRuntime(
   options: IHfdRuntimeOptions = {}

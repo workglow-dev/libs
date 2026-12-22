@@ -9,6 +9,7 @@ import type {
   ModelDownloadRemoveTaskRunInput,
   ModelDownloadRemoveTaskRunOutput,
 } from "@workglow/ai";
+import { getHfdDiskCache } from "./HFD_DiskCache";
 import type { HfDiffusersModelConfig } from "./HFD_ModelSchema";
 import { hfdModelPath, unloadHfdPipelines } from "./HFD_Pipeline";
 import { loadHfdSdk } from "./HFD_Sdk";
@@ -30,6 +31,8 @@ export const HFD_DownloadRemove: AiProviderRunFn<
   await unloadHfdPipelines(modelPath);
   const sdk = await loadHfdSdk().catch(() => undefined);
   emit({ type: "phase", message: "Removing cached weights", progress: undefined });
-  await removeHfdWeights(hfdModelRepos(sdk, modelPath));
+  const repos = hfdModelRepos(sdk, modelPath);
+  await removeHfdWeights(repos);
+  await (await getHfdDiskCache())?.remove(repos);
   emit({ type: "finish", data: { model: input.model } });
 };

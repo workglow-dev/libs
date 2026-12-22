@@ -9,6 +9,7 @@
 export * from "./common/HFD_Sdk";
 export * from "./common/HFD_Runtime";
 export * from "./common/HFD_WeightCache";
+export * from "./common/HFD_DiskCache";
 export * from "./common/HFD_Pipeline";
 export * from "./common/HFD_ImageGenerate";
 export * from "./common/HFD_ImageEdit";

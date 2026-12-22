@@ -503,7 +503,12 @@ only ever reaches a call; the last run waiting on a load abandons it. A pipeline
 time, chained so a run giving up in the queue cannot start the next beside a running one. On Node
 and Bun, `ensureHfdRuntime` installs the `webgpu` addon as `navigator.gpu` and an in-memory
 IndexedDB (`fake-indexeddb`), the only store the SDK caches weights in; a non-offloading pipeline's
-weight ranges are dropped from it once loaded, since the GPU holds them. `model.download-remove`
+weight ranges are dropped from it once loaded, since the GPU holds them. With `cacheDir` set,
+`HfdDiskCache` keeps the ranges the SDK reads in files instead, by standing in for the thread's
+global `fetch` (the SDK's own `fetch` option reaches neither every pipeline nor the shader kernels),
+and the in-memory store is installed only for `cpu_offload`. A file's version is the etag of the
+Hub's own reply, never the CDN's, whose hosts differ between requests; no file handle is held
+between two reads, because Bun raises an uncaught error for one that is collected open. `model.download-remove`
 deletes the cached ranges by Hub URL prefix from the SDK's databases, which it opens exactly as the
 SDK does: there is no public eviction.
 

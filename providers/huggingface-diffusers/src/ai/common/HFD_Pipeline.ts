@@ -6,12 +6,15 @@
 
 import type { AiEmit } from "@workglow/ai";
 import { PermanentJobError } from "@workglow/job-queue";
+import { abortable } from "./HFD_Abort";
 import { HF_DIFFUSERS_DEFAULT_MAX_PIPELINES } from "./HFD_Constants";
+import type { IHfdDiskLoad } from "./HFD_DiskCache";
+import { configureHfdDiskCache, getHfdDiskCache } from "./HFD_DiskCache";
 import type { HfDiffusersModelConfig } from "./HFD_ModelSchema";
 import { resolveHfdProfile } from "./HFD_ModelProfiles";
-import type { IHfdRuntimeOptions } from "./HFD_Runtime";
-import { ensureHfdRuntime } from "./HFD_Runtime";
-import type { IHfdLoadOptions, IHfdLoadProgressEvent, IHfdPipeline } from "./HFD_Sdk";
+import type { IHfdRuntimeOptions, IHfdRuntimeState } from "./HFD_Runtime";
+import { ensureHfdMemoryStore, ensureHfdRuntime } from "./HFD_Runtime";
+import type { IHfdLoadOptions, IHfdLoadProgressEvent, IHfdPipeline, IHfdSdk } from "./HFD_Sdk";
 import { loadHfdSdk } from "./HFD_Sdk";
 import { dropHfdWeightChunks, hfdModelRepos } from "./HFD_WeightCache";
 
@@ -48,6 +51,17 @@ export function hfdLoadSpec(model: HfDiffusersModelConfig | undefined): IHfdLoad
     cpuOffload: pc.cpu_offload === true,
   };
   return { key: JSON.stringify(spec), ...spec };
+}
+
+/** What a record's files on disk are recorded under: everything that decides which ones it reads. */
+export function hfdDiskKey(spec: IHfdLoadSpec): string {
+  const { modelPath, revision, ggufFile, textEncoderGgufFile } = spec;
+  return JSON.stringify([
+    modelPath,
+    revision ?? "main",
+    ggufFile ?? null,
+    textEncoderGgufFile ?? null,
+  ]);
 }
 
 /**
@@ -96,7 +110,8 @@ export function configureHfdPipelineCache(options: IHfdPipelineCacheOptions): vo
   if (options.maxPipelines !== undefined) {
     maxPipelines = Math.max(1, Math.floor(options.maxPipelines));
   }
-  runtimeOptions = { dawnFlags: options.dawnFlags };
+  runtimeOptions = { dawnFlags: options.dawnFlags, cacheDir: options.cacheDir };
+  configureHfdDiskCache(options.cacheDir);
 }
 
 function broadcast(entry: IEntry, message: string, progress: number | undefined): void {
@@ -111,9 +126,13 @@ function broadcast(entry: IEntry, message: string, progress: number | undefined)
  * The SDK reports bytes read back from its weight cache through the same `download` phase as
  * bytes off the network, flagging them `fromCache`. A load that has fetched nothing yet is
  * labelled as loading rather than downloading: every load after the first reads only the cache,
- * and calling that a download reads as the model being fetched again.
+ * and calling that a download reads as the model being fetched again. Bytes from the disk cache
+ * reach the SDK as a response, so it flags them as fetched; there the disk cache's count decides.
  */
-function progressReporter(entry: IEntry): (event: IHfdLoadProgressEvent) => void {
+function progressReporter(
+  entry: IEntry,
+  disk: IHfdDiskLoad | undefined
+): (event: IHfdLoadProgressEvent) => void {
   const components = new Map<string, { loaded: number; total: number }>();
   let last = -1;
   let fetched = false;
@@ -123,7 +142,11 @@ function progressReporter(entry: IEntry): (event: IHfdLoadProgressEvent) => void
       return;
     }
     const wasFetched = fetched;
-    if (event.phase === "download" && event.fromCache !== true) fetched = true;
+    if (disk) {
+      fetched ||= disk.networkBytes() > 0;
+    } else if (event.phase === "download" && event.fromCache !== true) {
+      fetched = true;
+    }
     components.set(event.component ?? "", { loaded: event.loaded, total: event.total });
     let loaded = 0;
     let total = 0;
@@ -141,6 +164,29 @@ function progressReporter(entry: IEntry): (event: IHfdLoadProgressEvent) => void
 async function load(entry: IEntry, token: string | undefined): Promise<IHfdPipeline> {
   const { spec } = entry;
   const [sdk, runtime] = await Promise.all([loadHfdSdk(), ensureHfdRuntime(runtimeOptions)]);
+  if (runtime.weightCache !== "disk") return loadPipeline(entry, token, sdk, runtime, undefined);
+
+  if (spec.cpuOffload) await ensureHfdMemoryStore();
+  const cache = await getHfdDiskCache();
+  cache?.install();
+  const disk = cache?.beginLoad(hfdDiskKey(spec), hfdModelRepos(sdk, spec.modelPath));
+  try {
+    const pipeline = await loadPipeline(entry, token, sdk, runtime, disk);
+    await disk?.complete();
+    return pipeline;
+  } finally {
+    disk?.end();
+  }
+}
+
+async function loadPipeline(
+  entry: IEntry,
+  token: string | undefined,
+  sdk: IHfdSdk,
+  runtime: IHfdRuntimeState,
+  disk: IHfdDiskLoad | undefined
+): Promise<IHfdPipeline> {
+  const { spec } = entry;
   const { profile } = resolveHfdProfile(spec.modelPath);
   const factory = profile.loader === "modular" ? sdk.ModularPipeline : sdk.DiffusionPipeline;
 
@@ -157,7 +203,7 @@ async function load(entry: IEntry, token: string | undefined): Promise<IHfdPipel
   entry.controller.signal.throwIfAborted();
 
   const options: IHfdLoadOptions = {
-    progress_callback: progressReporter(entry),
+    progress_callback: progressReporter(entry, disk),
     signal: entry.controller.signal,
     // Offload starts from local storage, so the first upload does not peak the GPU.
     ...(spec.cpuOffload ? { device_map: "cpu" as const } : {}),
@@ -171,8 +217,10 @@ async function load(entry: IEntry, token: string | undefined): Promise<IHfdPipel
   if (spec.cpuOffload) pipeline.enable_model_cpu_offload?.();
 
   // An offloading pipeline re-reads its weights from the cache on every call; any other one
-  // now holds them on the GPU, and an in-memory cache would keep a second copy for nothing.
-  if (runtime.weightCache === "memory" && !spec.cpuOffload) {
+  // now holds them on the GPU, and an in-memory cache would keep a second copy for nothing. With
+  // weights on disk there is one only once an offloading pipeline has needed it.
+  const inMemory = runtime.weightCache === "memory" || runtime.weightCache === "disk";
+  if (inMemory && !spec.cpuOffload) {
     await dropHfdWeightChunks(hfdModelRepos(sdk, spec.modelPath)).catch(() => undefined);
   }
   return pipeline;
@@ -198,25 +246,6 @@ async function evictForRoom(room: number, keep: string): Promise<void> {
     await disposeEntry(entry);
     excess--;
   }
-}
-
-function abortable<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-  if (!signal) return promise;
-  signal.throwIfAborted();
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = (): void => reject(signal.reason);
-    signal.addEventListener("abort", onAbort, { once: true });
-    promise.then(
-      (value) => {
-        signal.removeEventListener("abort", onAbort);
-        resolve(value);
-      },
-      (err: unknown) => {
-        signal.removeEventListener("abort", onAbort);
-        reject(err);
-      }
-    );
-  });
 }
 
 /**

@@ -12,8 +12,8 @@ bun add webgpu fake-indexeddb
 ```
 
 `webgpu` provides WebGPU on Node and Bun through Dawn, and needs a Vulkan, Metal or D3D12 driver
-for a real GPU. `fake-indexeddb` gives the SDK an in-memory weight cache there; without it every
-load streams its weights from the Hub.
+for a real GPU. `fake-indexeddb` gives the SDK an in-memory weight cache there, which `cpu_offload`
+needs and which spares a load from fetching a range twice.
 
 ## Register
 
@@ -38,6 +38,27 @@ Options (`registerHuggingFaceDiffusersInline` / `registerHuggingFaceDiffusersWor
 | -------------- | ------- | --------------------------------------------------------------------------------------- |
 | `maxPipelines` | `1`     | Pipelines kept resident. Idle ones beyond it are disposed, oldest first, before a load. |
 | `dawnFlags`    | `[]`    | Dawn toggles for the `webgpu` addon, e.g. `["enable-dawn-features=allow_unsafe_apis"]`. |
+| `cacheDir`     | unset   | Folder that keeps model files on Node and Bun. See below.                               |
+
+## Keeping models on disk (Node and Bun)
+
+A browser keeps weights in IndexedDB. Node and Bun have none, so without `cacheDir` a model is
+downloaded again by every process and after every unload. With it:
+
+- A model is downloaded once. Later loads read it from disk, and work offline. Shaders are fetched
+  when they are first used, so generate once before going offline.
+- An interrupted download continues from the ranges it had finished.
+- `model.info` reports `is_cached` once a load has completed and its files are still there.
+- Weights are not also held in memory, except by a worker that has loaded a `cpu_offload` model.
+
+It works by standing in for the thread's global `fetch`, from the first load on. It answers only for
+the Hub files of models this provider loads and for the SDK's shader kernels; every other request
+goes through unchanged. A model on a branch such as `main` is checked against the Hub once per load.
+
+Several processes can share a folder. Nothing is evicted: remove models with
+`model.download-remove`. No file is written that would leave less than 2 GB free. Files of gated
+models are stored like any others, so do not set `cacheDir` where people who may not see each
+other's models share a server.
 
 ## Model records
 
