@@ -36,8 +36,9 @@ export const GEMINI_PRICING: Record<string, ModelPricing> = {
   "gemini-4-hydrogen": { currency: "USD", input: 1.5, output: 7.5, cached: 0.075 },
   // Gemini 3.6-3.8 Flash share one introductory price through 2026-12-31. From
   // 2027-01-01 Google lists input $1.50, output $7.50, cached $0.15 and storage
-  // $1.00 per 1M tokens per hour; these cards, and gemini-2.5-pro's, which
-  // bills at 3.8 Flash rates, need updating then.
+  // $1.00 per 1M tokens per hour; these cards, gemini-3.5-flash's, which bills
+  // at 3.6 Flash rates, and gemini-2.5-pro's, which bills at 3.8 Flash rates,
+  // need updating then.
   "gemini-3.8-flash": {
     currency: "USD",
     input: 0.75,
@@ -68,10 +69,10 @@ export const GEMINI_PRICING: Record<string, ModelPricing> = {
   },
   "gemini-3.5-flash": {
     currency: "USD",
-    input: 1.5,
-    output: 9,
-    cached: 0.15,
-    cacheStoragePerHour: 1.0,
+    input: 0.75,
+    output: 3.75,
+    cached: 0.075,
+    cacheStoragePerHour: 0.5,
   },
   "gemini-3.1-flash-lite": {
     currency: "USD",
