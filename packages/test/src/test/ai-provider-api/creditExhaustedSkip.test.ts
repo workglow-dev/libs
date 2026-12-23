@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   creditExhaustionSkipsTest,
   isCreditExhaustedError,
+  it as creditSkipIt,
   runWithCreditSkip,
   wrapTestBodyForCreditSkip,
 } from "@workglow/test-contract/credit-exhausted-skip";
@@ -271,6 +272,26 @@ describe("wrapTestBodyForCreditSkip", () => {
     await expect(
       (body as (ctx: unknown) => Promise<unknown>)({ skip: () => undefined })
     ).rejects.toThrow(/Insufficient Balance/);
+  });
+});
+
+describe("it", () => {
+  // A runner may define a modifier such as `it.fails` as an accessor that rejects
+  // any `this` but the runner's own function, so reading it must not expose the wrapper.
+  it("reads a modifier's accessor with the runner's own function as `this`", () => {
+    const probe = Symbol("probe");
+    Object.defineProperty(it, probe, {
+      configurable: true,
+      get(this: unknown): string {
+        if (this !== it) throw new TypeError("accessor read on a foreign receiver");
+        return "read";
+      },
+    });
+    try {
+      expect(Reflect.get(creditSkipIt, probe)).toBe("read");
+    } finally {
+      Reflect.deleteProperty(it, probe);
+    }
   });
 });
 
