@@ -55,7 +55,10 @@ interface ChatMessage {
   readonly content: string;
 }
 
-function makeFakePipeline(): {
+function makeFakePipeline(
+  pieces: readonly string[] = [STREAMED_JSON],
+  rendered: string = "<user>classify</user>\n<assistant>"
+): {
   pipeline: any;
   generateCalls: GenerateCall[];
   chatTemplateCalls: ChatMessage[][];
@@ -71,7 +74,7 @@ function makeFakePipeline(): {
     // returns is irrelevant to every assertion below.
     apply_chat_template: (messages: ChatMessage[]) => {
       chatTemplateCalls.push(messages);
-      return "<user>classify</user>\n<assistant>";
+      return rendered;
     },
   };
   const pipeline: any = async (_prompt: unknown, opts: Record<string, unknown>) => {
@@ -81,10 +84,9 @@ function makeFakePipeline(): {
       max_new_tokens: opts.max_new_tokens,
       temperature: opts.temperature,
     });
-    (
-      opts.streamer as { callback_function?: (text: string) => void } | undefined
-    )?.callback_function?.(STREAMED_JSON);
-    return [{ generated_text: STREAMED_JSON }];
+    const streamer = opts.streamer as { callback_function?: (text: string) => void } | undefined;
+    for (const piece of pieces) streamer?.callback_function?.(piece);
+    return [{ generated_text: pieces.join("") }];
   };
   pipeline.tokenizer = tokenizer;
   pipeline.model = {};
@@ -219,5 +221,38 @@ describe("HFT_StructuredGeneration constrained decoding", () => {
 
     const finish = events.find((event) => event.type === "finish");
     expect(finish?.data?.object).toEqual({ sentiment: "negative", topic: "price" });
+  });
+
+  // An object the model starts and gives up on: the parser keeps one that
+  // already holds data, so letting it through loses the real answer.
+  const ABANDONED_DRAFT = 'maybe {"draft": 1, or rather';
+
+  async function finishedObject(pieces: readonly string[], rendered?: string): Promise<unknown> {
+    pipelines.set(cacheKey, makeFakePipeline(pieces, rendered).pipeline);
+    const events: Array<{ type: string; port?: string; objectDelta?: unknown; data?: any }> = [];
+    const input: StructuredGenerationTaskInput = { model, prompt: "Classify this.", outputSchema };
+    await runFn(input, model, undefined as never, (event) => {
+      events.push(event as (typeof events)[number]);
+    });
+    // Nothing drafted while thinking may surface as the object, even in passing.
+    for (const event of events) {
+      if (event.type === "object-delta") expect(event.objectDelta).not.toHaveProperty("draft");
+    }
+    return events.find((event) => event.type === "finish")?.data.object;
+  }
+
+  it("drops thinking whose tags arrive split across deltas", async () => {
+    expect(
+      await finishedObject(["<th", "ink>", ABANDONED_DRAFT, "</", "think>", STREAMED_JSON])
+    ).toEqual({ sentiment: "negative", topic: "price" });
+  });
+
+  it("starts inside the thinking block when the prompt opened it", async () => {
+    expect(
+      await finishedObject(
+        [ABANDONED_DRAFT, "</think>", "\n\n", STREAMED_JSON],
+        "<assistant>\n<think>\n"
+      )
+    ).toEqual({ sentiment: "negative", topic: "price" });
   });
 });

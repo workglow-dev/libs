@@ -12,6 +12,7 @@ export function extractGeneratedText(generatedText: string | Message[] | undefin
   const lastMessage = generatedText[generatedText.length - 1];
   if (!lastMessage) return "";
   const content = lastMessage.content;
+  if (content === undefined) return "";
   if (typeof content === "string") return content;
   for (const part of content) {
     if (part.type === "text" && "text" in part) {

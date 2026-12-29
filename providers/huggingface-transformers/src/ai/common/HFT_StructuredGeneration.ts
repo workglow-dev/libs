@@ -11,7 +11,8 @@ import type {
   StructuredGenerationTaskInput,
   StructuredGenerationTaskOutput,
 } from "@workglow/ai";
-import { promptWithJsonSchema } from "@workglow/ai/provider-utils";
+import type { ThinkTagPart } from "@workglow/ai/provider-utils";
+import { createThinkTagFilter, promptWithJsonSchema } from "@workglow/ai/provider-utils";
 import { createPartialJsonStream } from "@workglow/util/worker";
 import type { HfTransformersOnnxModelConfig } from "./HFT_ModelSchema";
 import {
@@ -46,41 +47,26 @@ export const HFT_StructuredGeneration: AiProviderRunFn<
       add_generation_prompt: true,
     }) as string;
 
-    // A state machine skips <think>...</think> blocks and strips special tokens
-    // from each delta, so no full-string regex ever runs over the accumulated
-    // output. What survives is fed straight into the incremental JSON parser,
-    // which discards any remaining preamble ahead of the first '{'.
-    let inThinkBlock = false;
+    // Thinking is dropped and special tokens stripped from each delta, so no
+    // full-string regex ever runs over the accumulated output. What survives is
+    // fed straight into the incremental JSON parser, which discards any remaining
+    // preamble ahead of the first '{'. A template that opens `<think>` in the
+    // prompt starts the generation inside the block: the constraint waits for the
+    // closing tag, and braces in the thinking must not reach the parser.
+    const think = createThinkTagFilter({
+      startInside: formattedPrompt.trimEnd().endsWith("<think>"),
+    });
     const json = createPartialJsonStream({ skipPreamble: true });
+    const answerOf = (parts: ReadonlyArray<ThinkTagPart>): string =>
+      parts
+        .filter((part) => part.port === "text")
+        .map((part) => part.text.replace(/<\|[a-z_]+\|>/g, ""))
+        .join("");
 
     const streamer = createStreamingTextStreamer(
       generateText.tokenizer,
       (delta) => {
-        let cleanedDelta = "";
-        let remaining = delta;
-        while (remaining.length > 0) {
-          if (inThinkBlock) {
-            const closeIdx = remaining.indexOf("</think>");
-            if (closeIdx !== -1) {
-              inThinkBlock = false;
-              remaining = remaining.slice(closeIdx + "</think>".length);
-            } else {
-              remaining = ""; // still inside think block; discard rest of delta
-            }
-          } else {
-            const openIdx = remaining.indexOf("<think>");
-            if (openIdx !== -1) {
-              cleanedDelta += remaining.slice(0, openIdx).replace(/<\|[a-z_]+\|>/g, "");
-              inThinkBlock = true;
-              remaining = remaining.slice(openIdx + "<think>".length);
-            } else {
-              cleanedDelta += remaining.replace(/<\|[a-z_]+\|>/g, "");
-              remaining = "";
-            }
-          }
-        }
-
-        const partial = json.push(cleanedDelta);
+        const partial = json.push(answerOf(think.push(delta)));
         if (partial !== undefined) {
           emit({ type: "object-delta", port: "object", objectDelta: partial });
           return;
@@ -121,6 +107,7 @@ export const HFT_StructuredGeneration: AiProviderRunFn<
     // The parser's last delta can lag the chunk that closed the object (a final
     // `"}` arrives as one piece), and the task's accumulated deltas win over the
     // finish payload, so the authoritative object goes out as a delta first.
+    json.push(answerOf(think.flush()));
     const object = json.finishObject();
     emit({ type: "object-delta", port: "object", objectDelta: object });
     emit({ type: "finish", data: { object } as StructuredGenerationTaskOutput });

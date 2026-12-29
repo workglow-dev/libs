@@ -69,8 +69,8 @@
     "caniuse-lite": "^1.0.30001835"
   },
   "catalog": {
-    "@huggingface/transformers": "^4.3.2",
-    "@huggingface/transformers-structured-output": "^4.3.2",
+    "@huggingface/transformers": "^4.4.0",
+    "@huggingface/transformers-structured-output": "^4.4.0",
     "@mediapipe/tasks-text": "^1.5.0",
     "@mediapipe/tasks-vision": "^1.5.0",
     "@mediapipe/tasks-audio": "^1.5.0",

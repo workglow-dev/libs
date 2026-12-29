@@ -12,6 +12,19 @@ import type { HfTransformersOnnxModelConfig } from "./HFT_ModelSchema";
 import { parseOnnxQuantizations } from "./HFT_OnnxDtypes";
 import { getPipelineCacheKey, hasCachedPipeline, loadTransformersSDK } from "./HFT_Pipeline";
 
+/**
+ * Whether the cached files are enough to run the model. A tokenizer_config.json
+ * cached by an earlier transformers.js counts as missing until it is fetched
+ * again, but the loader falls back to that copy when it cannot be, so on its own
+ * it does not make a downloaded model one that still needs downloading.
+ */
+function isUsableFromCache(files: ReadonlyArray<{ file: string; cached: boolean }>): boolean {
+  return (
+    files.some(({ cached }) => cached) &&
+    files.every(({ file, cached }) => cached || file === "tokenizer_config.json")
+  );
+}
+
 export const HFT_ModelInfo: AiProviderRunFn<
   ModelInfoTaskInput,
   ModelInfoTaskOutput,
@@ -86,7 +99,7 @@ export const HFT_ModelInfo: AiProviderRunFn<
     input: [pipelineType, model_path, cacheOptions],
     result: cacheStatus,
   });
-  const is_cached = is_loaded || cacheStatus.allCached;
+  const is_cached = is_loaded || isUsableFromCache(cacheStatus.files);
 
   // Build file_sizes based on requested detail level
   let file_sizes: Record<string, number> | null = null;

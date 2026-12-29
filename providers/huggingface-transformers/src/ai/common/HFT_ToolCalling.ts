@@ -34,7 +34,7 @@ import {
 } from "@workglow/ai/worker";
 import { renderHftPrefixPrompt, resolveHftParityAnchor } from "./HFT_CacheCheckpoint";
 import type { ConstrainedToolCall } from "./HFT_ConstrainedToolCall";
-import { resolveConstrainedToolCall } from "./HFT_ConstrainedToolCall";
+import { resolveConstrainedToolCall, withoutResponseTemplate } from "./HFT_ConstrainedToolCall";
 import type { HfTransformersOnnxModelConfig } from "./HFT_ModelSchema";
 import type { HftVisionLanguageModel } from "./HFT_Pipeline";
 import {
@@ -693,10 +693,13 @@ export const HFT_ToolCalling: AiProviderRunFn<
           await import("@huggingface/transformers-structured-output");
         grammar = {
           constraint: constrained,
-          processor: new StructuredOutputProcessor(generateText.tokenizer, {
-            type: "json_schema",
-            json_schema: constrained.schema,
-          } as Extract<ResponseFormat, { type: "json_schema" }>),
+          processor: new StructuredOutputProcessor(
+            withoutResponseTemplate(generateText.tokenizer),
+            {
+              type: "json_schema",
+              json_schema: constrained.schema,
+            } as Extract<ResponseFormat, { type: "json_schema" }>
+          ),
         };
       } catch (error) {
         getLogger().debug("HFT_ToolCalling: tool-call grammar not applied", {

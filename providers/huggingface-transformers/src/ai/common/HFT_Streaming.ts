@@ -143,11 +143,10 @@ export function createStreamingTextStreamer(
     skip_prompt: true,
     decode_kwargs: { skip_special_tokens: true },
     // Counted from the token callback, not from `callback_function`: the text
-    // callback only fires once the decoded text completes a word (the streamer
-    // slices to the last space and skips empty strings), so counting it would
-    // report roughly a word count -- a large undercount for subword
-    // tokenization, and a number the model never stated. This hook fires once
-    // per generated token batch, after the prompt is skipped.
+    // callback fires only when there is text to show, so it misses special
+    // tokens and the tokens of a character still being assembled, and counting
+    // it would report a number the model never stated. This hook fires once per
+    // generated token batch, after the prompt is skipped.
     token_callback_function: (tokens: bigint[]) => usage.onToken(tokens.length),
     callback_function: (text: string) => {
       onText(text);

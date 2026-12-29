@@ -178,6 +178,29 @@ function callSchema(tools: ReadonlyArray<ToolDefinition>): Record<string, unknow
   return schema;
 }
 
+const plainViews = new WeakMap<object, object>();
+
+/**
+ * The tokenizer as a tool-call grammar must see it: without its
+ * `response_template`. Given one that describes thinking, the engine replays
+ * the prompt through it and treats what follows as the final answer, so the
+ * `<tool_call>` tag the prompt already opened reads as an invalid answer and
+ * every constrained call throws. Without it the constraint applies from the
+ * first generated token, which is where the call's body starts.
+ *
+ * One view per tokenizer: the engine keys its vocabulary tables on the object it
+ * is handed, and building them takes hundreds of milliseconds.
+ */
+export function withoutResponseTemplate<T extends object>(tokenizer: T): T {
+  if ((tokenizer as { response_template?: unknown }).response_template == null) return tokenizer;
+  let view = plainViews.get(tokenizer);
+  if (view === undefined) {
+    view = Object.create(tokenizer, { response_template: { value: undefined } }) as object;
+    plainViews.set(tokenizer, view);
+  }
+  return view as T;
+}
+
 /**
  * The tools a forced turn may call, by the same rule the prompt used to list
  * them: a checkpoint carries the shared tools, and the call's own list wins
