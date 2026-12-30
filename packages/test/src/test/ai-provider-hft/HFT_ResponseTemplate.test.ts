@@ -125,7 +125,7 @@ function turnOf(
   };
 }
 
-/** Every split of a response a streamer might make, down to one character at a time. */
+/** Ways a streamer might split a response, down to one character at a time. */
 const SPLITS: ReadonlyArray<readonly [string, (text: string) => string[]]> = [
   ["whole", (text) => [text]],
   ["by character", (text) => text.split("")],
@@ -510,6 +510,34 @@ describe("HFT tool calling with a response_template", () => {
     );
     expect(turn.calls).toEqual([["get_weather", { city: "Paris" }]]);
     expect(turn.text).toBe("");
+  });
+
+  // A body that parses is complete, so a limit reached just before the closing
+  // tag took nothing from the call.
+  it.each([
+    ["qwen3", '<tool_call>\n{"name": "get_weather", "arguments": {"city": "Paris", "days": 3}}\n'],
+    ["llama32", '{"name": "get_weather", "parameters": {"city": "Paris", "days": 3}}'],
+    ["gemma4", '<|tool_call>call:get_weather{city:<|"|>Paris<|"|>,days:3}'],
+    ["lfm2vl", '<|tool_call_start|>[get_weather(city="Paris", days=3)]'],
+    [
+      "qwen35",
+      "<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n<parameter=days>\n3\n</parameter>\n",
+    ],
+  ] as const)("runs a %s call cut off anywhere whole or not at all", async (family, call) => {
+    const prompts: Partial<Record<Family, string>> = {
+      gemma4: GEMMA_PROMPT,
+      llama32: LLAMA_PROMPT,
+    };
+    let ran = false;
+    for (let end = 1; end <= call.length; end++) {
+      const { calls } = await decode(family, [call.slice(0, end)], { prompt: prompts[family] });
+      ran = calls.length > 0;
+      if (ran) {
+        expect(calls, call.slice(0, end)).toEqual([["get_weather", { city: "Paris", days: 3 }]]);
+      }
+    }
+    // XML reads half a body as readily as a whole one, so there none is run.
+    expect(ran).toBe(family !== "qwen35");
   });
 
   it("skips special tokens for a model that ships no template", async () => {
