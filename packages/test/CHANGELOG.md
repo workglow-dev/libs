@@ -1,5 +1,38 @@
 # @workglow/test
 
+## 0.6.23
+
+### Features
+
+#### huggingface-transformers
+
+- read tool-calling turns by the model's response template
+- update transformers.js to 4.4.0
+
+### Bug Fixes
+
+#### huggingface-diffusers
+
+- keep cache state right across removal, reconfiguration and failed reads
+
+#### google-gemini
+
+- set the Flash price cards to the 2027-01-01 rates
+- price gemini-3.5-flash at the gemini-3.6-flash rates it is routed to
+
+#### huggingface-transformers
+
+- stop constrained decoding at the tokenizer's end token
+- close gaps in response template parsing
+- offer a rejected call to the family parser with its tags
+- keep a call the template cannot match out of the answer
+
+### Tests
+
+#### huggingface-transformers
+
+- cut a templated call off at every point
+
 ## 0.6.22
 
 ### Features

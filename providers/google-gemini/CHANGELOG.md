@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.23
+
+### Bug Fixes
+
+#### google-gemini
+
+- set the Flash price cards to the 2027-01-01 rates
+- price gemini-3.5-flash at the gemini-3.6-flash rates it is routed to
+
 ## 0.6.22
 
 _No changes in this package._

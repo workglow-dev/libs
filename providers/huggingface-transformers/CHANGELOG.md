@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.23
+
+### Features
+
+#### huggingface-transformers
+
+- read tool-calling turns by the model's response template
+- update transformers.js to 4.4.0
+
+### Bug Fixes
+
+#### huggingface-transformers
+
+- stop constrained decoding at the tokenizer's end token
+- close gaps in response template parsing
+- offer a rejected call to the family parser with its tags
+- keep a call the template cannot match out of the answer
+
 ## 0.6.22
 
 _No changes in this package._

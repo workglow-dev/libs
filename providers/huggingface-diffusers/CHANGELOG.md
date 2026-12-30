@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.23
+
+### Bug Fixes
+
+#### huggingface-diffusers
+
+- keep cache state right across removal, reconfiguration and failed reads
+
 ## 0.6.22
 
 ### Features
