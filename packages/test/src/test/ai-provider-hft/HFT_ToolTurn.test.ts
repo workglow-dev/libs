@@ -15,6 +15,7 @@ import {
 import { HFT_ToolCalling } from "../../../../../providers/huggingface-transformers/src/ai/common/HFT_ToolCalling";
 import type { FakeRawImage } from "./fakeVisionModel";
 import { fakeVisionModel, spyOnRawImageDecode } from "./fakeVisionModel";
+import { RESPONSE_TEMPLATES, responseTemplateFields } from "./responseTemplates";
 
 // "qwen" in the path selects the Hermes-style `<tool_call>` parser family.
 const model = {
@@ -36,12 +37,31 @@ function decodedPieces(reply: ScriptedReply): string[] {
   return pieces;
 }
 
+/** The reply as a Gemma 4 model decodes it, its regions marked with special tokens. */
+function gemmaPieces(reply: ScriptedReply): string[] {
+  const pieces: string[] = [];
+  if (reply.reasoning !== undefined) {
+    pieces.push("<|channel>", "thought\n", reply.reasoning, "<channel|>");
+  }
+  if (reply.text !== undefined) pieces.push(reply.text);
+  for (const call of reply.toolCalls ?? []) {
+    const args = JSON.stringify(call.input).replaceAll('"', '<|"|>');
+    pieces.push("<|tool_call>", `call:${call.name}`, args, "<tool_call|>");
+  }
+  return [...pieces, reply.toolCalls?.length ? "<|tool_response>" : "<turn|>"];
+}
+
 /**
  * A pipeline that renders nothing and decodes the scripted reply. What the
  * provider hands `apply_chat_template` is the request: everything the model
  * would read is rendered from it.
  */
-function scriptedPipeline(sent: unknown[], replies: ScriptedReply[]): unknown {
+function scriptedPipeline(
+  sent: unknown[],
+  replies: ScriptedReply[],
+  decoded: (reply: ScriptedReply) => string[] = decodedPieces,
+  tokenizerFields: object = {}
+): unknown {
   const tokenizer = Object.assign((text: string) => ({ input_ids: { dims: [1, text.length] } }), {
     all_special_ids: [] as number[],
     apply_chat_template: (messages: unknown) => {
@@ -49,10 +69,11 @@ function scriptedPipeline(sent: unknown[], replies: ScriptedReply[]): unknown {
       return "<user>question</user>\n<assistant>";
     },
     decode: () => "",
+    ...tokenizerFields,
   });
   const hfModel = {
     generate: async (args: Record<string, any>) => {
-      for (const piece of decodedPieces(replies.shift() ?? {})) {
+      for (const piece of decoded(replies.shift() ?? {})) {
         args.streamer?.callback_function?.(piece);
       }
       return { dims: [1, args.input_ids.dims[1]] };
@@ -88,6 +109,53 @@ runToolTurnConformance({
         HFT_ToolCalling(
           { model, toolChoice: "auto", ...request } as never,
           model,
+          new AbortController().signal,
+          emit as never
+        ),
+      sent: () => sent,
+      dispose: () => clearPipelineCache(),
+    };
+  },
+  turns,
+  reasoningStream: "reasoning-port",
+  reasoningReplay: { kind: "text" },
+  toolResultImages: {
+    kind: "text-only",
+    reason:
+      "the ONNX text-generation pipeline renders a chat template, which takes no images, so the result names the image in its place",
+  },
+});
+
+// A model that ships a `response_template`, which is what its reply is read by:
+// nothing in its path names a parser family.
+const templatedModel = {
+  model_id: "hft-conformance-templated",
+  provider: "HF_TRANSFORMERS_ONNX",
+  provider_config: { model_path: "test-org/templated-fake", pipeline: "text-generation" },
+} as never;
+
+runToolTurnConformance({
+  name: "HF Transformers (response template)",
+  createHarness: async () => {
+    const sdk = await loadTransformersSDK();
+    await clearPipelineCache();
+    const sent: unknown[] = [];
+    const replies: ScriptedReply[] = [];
+    pipelines.set(
+      getPipelineCacheKey(templatedModel),
+      scriptedPipeline(
+        sent,
+        replies,
+        gemmaPieces,
+        responseTemplateFields(sdk, RESPONSE_TEMPLATES.gemma4)
+      ) as never
+    );
+    return {
+      respond: (reply) => void replies.push(reply),
+      run: (request, emit) =>
+        HFT_ToolCalling(
+          { model: templatedModel, toolChoice: "auto", ...request } as never,
+          templatedModel,
           new AbortController().signal,
           emit as never
         ),
