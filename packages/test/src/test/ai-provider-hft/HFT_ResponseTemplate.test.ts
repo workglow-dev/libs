@@ -499,7 +499,7 @@ describe("HFT tool calling with a response_template", () => {
     expect(turn.text).toBe("On it.");
   });
 
-  it("offers an XML call to the family parser with both its closing tags", async () => {
+  it("reads an argument as text when the template's value parser rejects it", async () => {
     const { content_args } = RESPONSE_TEMPLATES.qwen35.fields.tool_calls;
     const turn = await decode(
       "qwen35",
@@ -510,6 +510,162 @@ describe("HFT tool calling with a response_template", () => {
     );
     expect(turn.calls).toEqual([["get_weather", { city: "Paris" }]]);
     expect(turn.text).toBe("");
+  });
+
+  describe("an XML call is run whole or not at all", () => {
+    const writeFile = {
+      name: "write_file",
+      description: "Write a file",
+      inputSchema: {
+        type: "object",
+        properties: { path: { type: "string" }, content: { type: "string" } },
+        required: ["path"],
+      },
+    };
+    const input = { tools: [...tools, writeFile] } as never;
+    const FAMILIES = ["qwen35", "lfm3"] as const;
+    // The family parsers read a call too, by rules of their own.
+    const PATHS = ["test-org/templated", "test-org/qwen35-fake", "test-org/lfm3-fake"];
+    const parameter = (name: string, value: string): string =>
+      `<parameter=${name}>\n${value}\n</parameter>\n`;
+    const call = (name: string, body: string): string =>
+      `<tool_call>\n<function=${name}>\n${body}</function>\n</tool_call>`;
+    const write = (content: string): string =>
+      call("write_file", parameter("path", "a.txt") + parameter("content", content));
+
+    async function expectCalls(
+      response: string,
+      split: (text: string) => string[],
+      expected: ReadonlyArray<readonly [string, unknown]>,
+      families: ReadonlyArray<Family> = FAMILIES
+    ): Promise<void> {
+      for (const family of families) {
+        for (const path of PATHS) {
+          const turn = await decode(family, split(`${response}<|im_end|>`), { input, path });
+          expect(turn.calls, `${family} as ${path}`).toEqual(expected);
+        }
+      }
+    }
+
+    describe.each(SPLITS)("streamed %s", (_, split) => {
+      it("reads a value that holds the closing tag of a parameter", async () => {
+        const plugin =
+          '<plugin>\n  <parameter name="a">1</parameter>\n  <parameter name="b">2</parameter>\n</plugin>';
+        await expectCalls(write(plugin), split, [
+          ["write_file", { path: "a.txt", content: plugin }],
+        ]);
+      });
+
+      it("reads a value that quotes the closing tags of a call", async () => {
+        for (const content of [
+          "Calls end with </tool_call> tags.",
+          "Calls end with </function></tool_call> tags.",
+        ]) {
+          await expectCalls(`${write(content)}\n${call("get_time", "")}`, split, [
+            ["write_file", { path: "a.txt", content }],
+            ["get_time", {}],
+          ]);
+          await expectCalls(`${write(content)}\nDone.`, split, [
+            ["write_file", { path: "a.txt", content }],
+          ]);
+        }
+      });
+
+      it("does not take a second call's arguments for a first one left open", async () => {
+        const open = `<tool_call>\n<function=get_weather>\n${parameter("city", "Paris")}</tool_call>\n`;
+        const weather = call("get_weather", parameter("city", "Tokyo"));
+        await expectCalls(open + weather, split, [], ["qwen35"]);
+        await expectCalls(open + call("write_file", parameter("path", "x")), split, [], ["qwen35"]);
+        // The value itself is left open, and the next closing tag is the second call's.
+        const openValue =
+          "<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</tool_call>\n";
+        await expectCalls(openValue + weather, split, [], ["qwen35"]);
+        // LFM3's calls end at `</tool_call>` alone, so there each is read by itself.
+        const both = [
+          ["get_weather", { city: "Paris" }],
+          ["get_weather", { city: "Tokyo" }],
+        ] as const;
+        await expectCalls(open + weather, split, both, ["lfm3"]);
+        await expectCalls(openValue + weather, split, [both[1]], ["lfm3"]);
+      });
+
+      it("drops a call with a value that never closes, and keeps the ones around it", async () => {
+        const unclosed = "<parameter=content>\nhello\n";
+        const time = call("get_time", "");
+        const last = call("write_file", parameter("path", "a.txt") + unclosed);
+        await expectCalls(`${time}\n${last}\n${last}\n${XML_CALL}`, split, [
+          ["get_time", {}],
+          EXPECTED,
+        ]);
+        const first = call("write_file", unclosed + parameter("path", "a.txt"));
+        await expectCalls(first, split, []);
+      });
+
+      it("drops a call holding text that belongs to no parameter", async () => {
+        const path = parameter("path", "a.txt");
+        await expectCalls(call("write_file", `${path}and more\n`), split, []);
+        await expectCalls(call("write_file", '{"path": "a.txt"}\n'), split, []);
+      });
+
+      it("never runs a call that quotes a parameter as what the quote says", async () => {
+        const quoted = `Write:\n${parameter("path", "b.txt")}${parameter("content", "x")}`;
+        await expectCalls(write(quoted), split, []);
+      });
+
+      it("reads multi-line, empty and typed values", async () => {
+        const content = "def f():\n    return a < b\n\n</function>\n# <parameter> & </param>";
+        const days = parameter("days", "3") + parameter("metric", "false");
+        await expectCalls(
+          [
+            write(content),
+            write(""),
+            "<tool_call><function=write_file><parameter=path>b</parameter><parameter=content></parameter></function></tool_call>",
+            call("get_weather", parameter("city", "02139") + days),
+          ].join("\n"),
+          split,
+          [
+            ["write_file", { path: "a.txt", content }],
+            ["write_file", { path: "a.txt", content: "" }],
+            ["write_file", { path: "b", content: "" }],
+            ["get_weather", { city: "02139", days: 3, metric: false }],
+          ]
+        );
+      });
+    });
+
+    it("reads a long value in time that grows with its length", async () => {
+      const content = '<parameter name="a">1</parameter>\n'.repeat(30_000) + "end";
+      await expectCalls(write(content), (text) => [text], [
+        ["write_file", { path: "a.txt", content }],
+      ]);
+    });
+
+    it("holds a tag pattern of another shape to the same rule", async () => {
+      const options = {
+        input,
+        ...withToolCalls("qwen35", {
+          content_args: {
+            tag_pattern: "(?i)<(parameter)=(?P<key>\\w+)>\\s*(?P<value>[^<]*?)\\s*</\\1>",
+          },
+        }),
+      };
+      const whole = await decode("qwen35", [write("hello")], options);
+      expect(whole.calls).toEqual([["write_file", { path: "a.txt", content: "hello" }]]);
+      const partial = await decode("qwen35", [write("a < b")], options);
+      expect(partial.calls).toEqual([]);
+    });
+  });
+
+  it("drops a call of `key: value` lines holding a line that is not one", async () => {
+    const options = withToolCalls("qwen35", { content: "kv-lines", content_args: undefined });
+    const call = (body: string): string =>
+      `<tool_call>\n<function=get_weather>\n${body}\n</function>\n</tool_call>`;
+    const turn = await decode(
+      "qwen35",
+      [call("city: Paris\nFrance\ndays: 3"), call("city: Tokyo\n\ndays: 3")],
+      options
+    );
+    expect(turn.calls).toEqual([["get_weather", { city: "Tokyo", days: 3 }]]);
   });
 
   // A body that parses is complete, so a limit reached just before the closing
