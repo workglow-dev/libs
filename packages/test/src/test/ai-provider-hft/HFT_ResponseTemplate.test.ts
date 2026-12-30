@@ -23,6 +23,7 @@ type Family = keyof typeof RESPONSE_TEMPLATES;
 
 const QWEN_PROMPT = "<|im_start|>user\nWeather?<|im_end|>\n<|im_start|>assistant\n";
 const GEMMA_PROMPT = "<|turn>user\nWeather?<turn|>\n<|turn>model\n";
+const LLAMA_PROMPT = "<|start_header_id|>assistant<|end_header_id|>\n\n";
 
 let sdk: Awaited<ReturnType<typeof loadTransformersSDK>>;
 
@@ -353,6 +354,163 @@ describe("HFT tool calling with a response_template", () => {
       expect(turn.calls).toEqual([EXPECTED]);
     }
   );
+
+  /** The template of `family` with its tool call field changed, as a tokenizer would hold it. */
+  function withToolCalls(family: "qwen3" | "qwen35", changes: object): { tokenizer: object } {
+    const { fields, ...template } = RESPONSE_TEMPLATES[family];
+    const tool_calls = { ...fields.tool_calls, ...changes };
+    const changed = { ...template, fields: { ...fields, tool_calls } };
+    return { tokenizer: { response_template: JSON.parse(JSON.stringify(changed)) } };
+  }
+
+  describe("a format that marks no calls", () => {
+    const llama = { prompt: LLAMA_PROMPT, path: "test-org/llama-3.2-fake" };
+
+    it.each(SPLITS)("keeps an answer that opens like one, streamed %s", async (_, split) => {
+      for (const answer of [
+        'Here is the record: {"name": "Alice", "age": 3} Enjoy.',
+        'Sure:\n```json\n[{"name": "Alice"}, {"name": "Bob"}]\n```\nThat is all.',
+        '{"name": "get_weather", "description": "Look up the weather"} is a tool I have.',
+        'Two: {"name": "Alice"}; {"name": "Bob"}',
+      ]) {
+        const turn = await decode("llama32", [...split(answer), "<|eot_id|>"], llama);
+        expect(turn.text).toBe(answer);
+        expect(turn.calls).toEqual([]);
+      }
+      const cut = 'Here: {"name": "Alice", "ag';
+      expect((await decode("llama32", split(cut), llama)).text).toBe(cut);
+    });
+
+    it.each(SPLITS)("still reads its calls, streamed %s", async (_, split) => {
+      const weather = '{"name": "get_weather", "parameters": {"city": "Paris", "days": "3"}}';
+      const calls = `${weather}; {"name": "get_time", "parameters": {}}`;
+      const turn = await decode("llama32", [...split(calls), "<|eot_id|>"], llama);
+      expect(turn.calls).toEqual([
+        ["get_weather", { city: "Paris", days: 3 }],
+        ["get_time", {}],
+      ]);
+      expect(turn.text).toBe("");
+    });
+
+    it("drops one cut off, as it does where calls are marked", async () => {
+      const turn = await decode("llama32", ['{"name": "get_weather", "parameters": {"ci'], llama);
+      expect(turn.calls).toEqual([]);
+      expect(turn.text).toBe("");
+    });
+  });
+
+  describe("arguments a parameter also accepts as a string", () => {
+    const properties = {
+      code: { type: ["string", "integer"] },
+      note: { anyOf: [{ type: "null" }, { type: "string" }] },
+      tags: { type: ["string", "array"] },
+      count: { type: "integer" },
+    };
+    const input = {
+      tools: [{ name: "ship", description: "Ship", inputSchema: { type: "object", properties } }],
+    } as never;
+
+    it("arrive as the string the model wrote", async () => {
+      const args = '{"code": "02139", "note": "null", "tags": "[1]", "count": "2"}';
+      const call = `<tool_call>{"name": "ship", "arguments": ${args}}</tool_call>`;
+      const turn = await decode("qwen3", [call], { input });
+      expect(turn.calls).toEqual([
+        ["ship", { code: "02139", note: "null", tags: "[1]", count: 2 }],
+      ]);
+    });
+
+    it("are read as JSON only where the format has no other way to write it", async () => {
+      const args = Object.entries({ code: "02139", note: "null", tags: '["a"]', count: "2" })
+        .map(([name, value]) => `<parameter=${name}>${value}</parameter>`)
+        .join("");
+      const call = `<tool_call><function=ship>${args}</function></tool_call>`;
+      const turn = await decode("qwen35", [call], { input });
+      expect(turn.calls).toEqual([["ship", { code: "02139", note: null, tags: ["a"], count: 2 }]]);
+    });
+  });
+
+  it.each(SPLITS)("reads a call that quotes its closing tag, streamed %s", async (_, split) => {
+    const quoting =
+      '<tool_call>{"name": "get_weather", "arguments": {"city": "a </tool_call> b"}}</tool_call>';
+    const after = '<tool_call>{"name": "get_time", "arguments": {}}</tool_call>';
+    const turn = await decode("qwen3", [...split(`${quoting}\n${after}`), "<|im_end|>"], {
+      path: "test-org/qwen3-fake",
+    });
+    expect(turn.calls).toEqual([
+      ["get_weather", { city: "a </tool_call> b" }],
+      ["get_time", {}],
+    ]);
+  });
+
+  it("unwraps arguments the model put in `params`", async () => {
+    const xml =
+      '<tool_call><function=get_weather><parameter=params>{"city": "Paris"}</parameter></function></tool_call>';
+    const python = '<|tool_call_start|>[get_weather(params={"city": "Paris"})]<|tool_call_end|>';
+    const expected = [["get_weather", { city: "Paris" }]];
+    expect((await decode("lfm3", [xml])).calls).toEqual(expected);
+    expect((await decode("lfm2vl", [python])).calls).toEqual(expected);
+
+    const properties = { params: { type: "object" } };
+    const input = {
+      tools: [
+        { name: "get_weather", description: "", inputSchema: { type: "object", properties } },
+      ],
+    } as never;
+    expect((await decode("lfm2vl", [python], { input })).calls).toEqual([
+      ["get_weather", { params: { city: "Paris" } }],
+    ]);
+  });
+
+  it.each(["thinking", "reasoning"])("reads thinking a template calls `%s`", async (name) => {
+    const { reasoning_content, ...fields } = RESPONSE_TEMPLATES.qwen3.fields;
+    const template = {
+      ...RESPONSE_TEMPLATES.qwen3,
+      fields: { [name]: reasoning_content, ...fields },
+    };
+    const turn = await decode("qwen3", ["Need it.</think>Sunny.<|im_end|>"], {
+      prompt: `${QWEN_PROMPT}<think>\n`,
+      tokenizer: { response_template: template },
+    });
+    expect(turn.reasoning).toBe("Need it.");
+    expect(turn.text).toBe("Sunny.");
+  });
+
+  it.each(SPLITS)("reads a call named by its closing tag, streamed %s", async (_, split) => {
+    const options = withToolCalls("qwen3", {
+      close: undefined,
+      close_pattern: "</tool_call:(?P<name>\\w+)>",
+      transform: { type: "function", function: { name: "{name}", arguments: "{content}" } },
+    });
+    const call = '<tool_call>{"city": "Paris"}</tool_call:get_weather>';
+    const turn = await decode("qwen3", split(`On it.${call}Bye.`), options);
+    expect(turn.calls).toEqual([["get_weather", { city: "Paris" }]]);
+    expect(turn.text).toBe("On it.Bye.");
+
+    const cut = await decode("qwen3", split('On it.<tool_call>{"city": "Paris"}'), options);
+    expect(cut.calls).toEqual([]);
+    expect(cut.text).toBe("On it.");
+  });
+
+  it("reads a call whose opening pattern refers back to a group", async () => {
+    const options = withToolCalls("qwen3", { open_pattern: "<(fn)><\\1>", close: "</fn>" });
+    const call = '<fn><fn>{"name": "get_time", "arguments": {}}</fn>';
+    const turn = await decode("qwen3", [`On it.${call}`], options);
+    expect(turn.calls).toEqual([["get_time", {}]]);
+    expect(turn.text).toBe("On it.");
+  });
+
+  it("offers an XML call to the family parser with both its closing tags", async () => {
+    const { content_args } = RESPONSE_TEMPLATES.qwen35.fields.tool_calls;
+    const turn = await decode(
+      "qwen35",
+      [
+        "<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call>",
+      ],
+      withToolCalls("qwen35", { content_args: { ...content_args, value_parser: { name: "int" } } })
+    );
+    expect(turn.calls).toEqual([["get_weather", { city: "Paris" }]]);
+    expect(turn.text).toBe("");
+  });
 
   it("skips special tokens for a model that ships no template", async () => {
     const turn = await decode(undefined, ["Sunny."]);

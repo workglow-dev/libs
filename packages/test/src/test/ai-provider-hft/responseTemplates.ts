@@ -124,6 +124,24 @@ export const RESPONSE_TEMPLATES = {
       content: { close: "<|im_end|>", content: "text" },
     },
   },
+  /** Marks no call: whatever opens like a call's JSON is one. */
+  llama32: {
+    defaults: { role: "assistant" },
+    start_anchor: "<|start_header_id|>assistant<|end_header_id|>\n\n",
+    fields: {
+      content: { close: ["<|eot_id|>", "<|eom_id|>"], content: "text" },
+      tool_calls: {
+        open_pattern: '(?:<\\|python_tag\\|>)?\\s*(?=\\{\\s*"name"\\s*:)',
+        close_pattern: '\\s*;\\s*(?=\\{\\s*"name"\\s*:)|(?=<\\|eom_id\\|>|<\\|eot_id\\|>)',
+        repeats: true,
+        content: "json",
+        transform: {
+          type: "function",
+          function: { name: "{content.name}", arguments: "{content.parameters}" },
+        },
+      },
+    },
+  },
 } as const;
 
 export const SPECIAL_TOKENS = [
@@ -138,6 +156,9 @@ export const SPECIAL_TOKENS = [
   '<|"|>',
   "<turn|>",
   "<eos>",
+  "<|eot_id|>",
+  "<|eom_id|>",
+  "<|python_tag|>",
 ] as const;
 
 /**

@@ -14,6 +14,7 @@ import type {
 import type { ThinkTagPart } from "@workglow/ai/provider-utils";
 import { createThinkTagFilter, promptWithJsonSchema } from "@workglow/ai/provider-utils";
 import { createPartialJsonStream } from "@workglow/util/worker";
+import { withoutResponseTemplate } from "./HFT_ConstrainedToolCall";
 import type { HfTransformersOnnxModelConfig } from "./HFT_ModelSchema";
 import {
   getPipeline,
@@ -50,12 +51,9 @@ export const HFT_StructuredGeneration: AiProviderRunFn<
     // Thinking is dropped and special tokens stripped from each delta, so no
     // full-string regex ever runs over the accumulated output. What survives is
     // fed straight into the incremental JSON parser, which discards any remaining
-    // preamble ahead of the first '{'. A template that opens `<think>` in the
-    // prompt starts the generation inside the block: the constraint waits for the
-    // closing tag, and braces in the thinking must not reach the parser.
-    const think = createThinkTagFilter({
-      startInside: formattedPrompt.trimEnd().endsWith("<think>"),
-    });
+    // preamble ahead of the first '{'. The JSON starts with the first token even
+    // where the prompt opened a `<think>` block (see the constraint below).
+    const think = createThinkTagFilter();
     const json = createPartialJsonStream({ skipPreamble: true });
     const answerOf = (parts: ReadonlyArray<ThinkTagPart>): string =>
       parts
@@ -85,12 +83,19 @@ export const HFT_StructuredGeneration: AiProviderRunFn<
     // processor is what actually constrains decode to valid JSON for the schema.
     // Loaded dynamically because it statically imports the transformers SDK,
     // which the main-thread `/ai` entry must not pull in.
+    //
+    // It is not shown the response template: by one that describes thinking it
+    // would leave a block the prompt opened unconstrained until the model closes
+    // it, and a run that reaches its token limit first ends without any JSON.
     const { StructuredOutputProcessor } =
       await import("@huggingface/transformers-structured-output");
-    const processor = new StructuredOutputProcessor(generateText.tokenizer, {
-      type: "json_schema",
-      json_schema: input.outputSchema,
-    } as Extract<ResponseFormat, { type: "json_schema" }>);
+    const processor = new StructuredOutputProcessor(
+      withoutResponseTemplate(generateText.tokenizer),
+      {
+        type: "json_schema",
+        json_schema: input.outputSchema,
+      } as Extract<ResponseFormat, { type: "json_schema" }>
+    );
 
     const temperature = input.temperature ?? 0;
 

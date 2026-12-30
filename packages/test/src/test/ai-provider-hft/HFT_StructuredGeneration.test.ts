@@ -13,6 +13,7 @@ import {
   pipelines,
 } from "@workglow/huggingface-transformers/ai-runtime";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { RESPONSE_TEMPLATES } from "./responseTemplates";
 
 const { HFT_RUN_FNS } = _testOnly;
 
@@ -247,12 +248,31 @@ describe("HFT_StructuredGeneration constrained decoding", () => {
     ).toEqual({ sentiment: "negative", topic: "price" });
   });
 
-  it("starts inside the thinking block when the prompt opened it", async () => {
-    expect(
-      await finishedObject(
-        [ABANDONED_DRAFT, "</think>", "\n\n", STREAMED_JSON],
-        "<assistant>\n<think>\n"
-      )
-    ).toEqual({ sentiment: "negative", topic: "price" });
+  // Thinking spends the same token limit as the answer, so a prompt that opens a
+  // `<think>` block must not hold the constraint back until the model closes it.
+  it.each([
+    ["no response template", null],
+    ["one that describes thinking", RESPONSE_TEMPLATES.qwen3],
+  ])("writes the object at once in a thinking block, given %s", async (_, response_template) => {
+    const prompt = "<|im_start|>assistant\n<think>\n";
+    const thinking = makeFakePipeline([STREAMED_JSON], prompt);
+    thinking.pipeline.tokenizer.response_template = response_template;
+    pipelines.set(cacheKey, thinking.pipeline);
+
+    let object: unknown;
+    const input: StructuredGenerationTaskInput = { model, prompt: "Classify this.", outputSchema };
+    await runFn(input, model, undefined as never, (event) => {
+      if (event.type === "finish") object = (event as { data?: any }).data.object;
+    });
+    expect(object).toEqual({ sentiment: "negative", topic: "price" });
+
+    const [processor] = asProcessorList(thinking.generateCalls[0]!.logits_processor) as any[];
+    const { Tensor } = await loadTransformersSDK();
+    const logits = new Tensor("float32", new Float32Array(256), [1, 256]);
+    processor([Array.from(new TextEncoder().encode(prompt), BigInt)], logits);
+    const allowed = Array.from(logits.data as Float32Array).flatMap((score, id) =>
+      score === 0 ? [String.fromCharCode(id)] : []
+    );
+    expect(allowed.filter((char) => char.trim() !== "")).toEqual(["{"]);
   });
 });
