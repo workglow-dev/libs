@@ -477,6 +477,23 @@ fallback and the vendor's live list and puts the state of the rest on `ModelSear
 a fallback list offers only `active` models, which the profile contract checks. Local runtimes
 keep the base answer, `active`.
 
+**An HF Transformers tool-calling turn is read by the model's own `response_template`** when its
+tokenizer ships one (`HFT_ResponseTemplate.ts`), and by `<think>` tags plus the family parsers of
+`ToolCallParsers.ts` otherwise; those parsers are also tried on a call the template cannot read. A
+template types arguments by the tool's schema and needs no family guessed from the model path. It
+is split in two first, one part that finds the regions and one that parses a call's body, because
+the Transformers.js parser throws on a region that does not parse and would take the turn's text
+with it. A call cut off at the token limit is dropped, not run with the arguments it got to. A
+parameter that accepts a string keeps the one the model wrote: Transformers.js alone would cast
+`"02139"` to a number where the schema allows both. A format that marks no calls (Llama 3.2's)
+opens one at any JSON that starts with a `name`, so what names no offered tool goes back into the
+answer. The streamer keeps special tokens on this path only, since templates mark regions with them.
+A grammar-constrained call generates its body alone, so the template does not read it. That path and
+structured generation both hide the template from the structured-output processor, which would reject
+the call tag the first puts in its prompt, and in the second would constrain nothing until the
+thinking closes, by when the token limit may have come.
+`AiChatTask` and `TextGenerationTask` have no `reasoning` port and do not use it.
+
 An HF Transformers model with `pipeline: "image-text-to-text"` is a vision-language model:
 transformers.js has no `pipeline()` for it, so `getPipeline` caches `{ processor, tokenizer, model }`
 (`AutoProcessor` + `AutoModelForImageTextToText`) under the same key, in-use count and LRU, and

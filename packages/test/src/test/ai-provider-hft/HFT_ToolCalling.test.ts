@@ -432,9 +432,13 @@ const resolve = (
  * vocabulary and returns the index of the first byte it refused, or `undefined`
  * when the whole text was allowed and the grammar would now accept an end.
  */
-async function firstRefusal(processor: any, text: string): Promise<number | "open" | undefined> {
+async function firstRefusal(
+  processor: any,
+  text: string,
+  promptIds: readonly bigint[] = [1n, 2n, 3n]
+): Promise<number | "open" | undefined> {
   const { Tensor } = await loadTransformersSDK();
-  const ids: bigint[] = [1n, 2n, 3n];
+  const ids: bigint[] = [...promptIds];
   for (let i = 0; i <= text.length; i++) {
     const logits = new Tensor("float32", new Float32Array(256), [1, 256]);
     processor([ids], logits);
@@ -551,13 +555,15 @@ describe("HFT_ToolCalling constrained decoding", () => {
     toolChoice: string,
     pieces: readonly string[],
     extra: object = {},
-    context?: AiSessionContext
+    context?: AiSessionContext,
+    tokenizerFields: object = {}
   ): Promise<{ events: StreamEvent<never>[]; output: ToolCallingTaskOutput; opts: any[] }> {
     const opts: any[] = [];
     const pipeline = makeFakePipeline(pieces);
     // One byte per id: the direct vocab form StructuredOutputProcessor accepts.
     pipeline.tokenizer.tokens = Array.from({ length: 256 }, (_, id) => Uint8Array.of(id));
     pipeline.tokenizer.eos_token_id = 0;
+    Object.assign(pipeline.tokenizer, tokenizerFields);
     const inner = pipeline;
     const wrapped: any = async (prompt: string, o: Record<string, unknown>) => {
       opts.push({ prompt, ...o });
@@ -596,6 +602,26 @@ describe("HFT_ToolCalling constrained decoding", () => {
     expect(events.some((e: any) => e.port === "text")).toBe(false);
   });
 
+  it("constrains the body when the tokenizer's response template describes thinking", async () => {
+    // The template the Qwen3 checkpoints ship.
+    const response_template = {
+      start_anchor: "<|im_start|>assistant\n",
+      fields: {
+        reasoning_content: { open: "<think>", close: "</think>", content: "text" },
+        tool_calls: { open_pattern: "\\s*<tool_call>", close: "</tool_call>", content: "json" },
+        content: { close_pattern: "\\s*<\\|im_end\\|>", content: "text" },
+      },
+    };
+    const call = '{"name":"get_time","arguments":{"zone":"UTC"}}';
+    const { opts } = await runForced("get_time", [call], {}, undefined, {
+      response_template,
+      apply_chat_template: () => "<|im_start|>assistant\n",
+    });
+    expect(opts).toHaveLength(1);
+    const promptIds = Array.from(new TextEncoder().encode(opts[0].prompt), BigInt);
+    expect(await firstRefusal(opts[0].logits_processor, call, promptIds)).toBe(undefined);
+  });
+
   it("keeps a call to a tool only the checkpoint prefix holds", async () => {
     const { output } = await runForced(
       "get_time",
@@ -608,9 +634,18 @@ describe("HFT_ToolCalling constrained decoding", () => {
     ]);
   });
 
+  it("stops at the end token the constraint writes, whatever the model's own is", async () => {
+    const { opts } = await runForced("get_time", ['{"name": "get_time", "arguments": {}}']);
+    const stops = (last: bigint): boolean =>
+      opts[0].stopping_criteria.some((criterion: any) => criterion([[1n, last]], [])[0]);
+    expect(stops(0n)).toBe(true);
+    expect(stops(8n)).toBe(false);
+  });
+
   it("does not constrain an auto turn", async () => {
     const { opts } = await runForced("auto", [TOOL_PIECES.join("")]);
     expect(opts[0].logits_processor).toBe(undefined);
+    expect(opts[0].stopping_criteria).toHaveLength(1);
     expect(opts[0].prompt.endsWith("<tool_call>\n")).toBe(false);
   });
 

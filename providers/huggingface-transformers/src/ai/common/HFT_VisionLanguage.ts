@@ -314,6 +314,8 @@ export interface HftVisionGeneration {
   readonly sampling: HftSamplingOptions;
   /** Each decoded piece of the reply, prompt excluded. */
   readonly onText: (text: string) => void;
+  /** Hand `onText` the special tokens too, for a caller that reads them. */
+  readonly keepSpecialTokens?: boolean | undefined;
   readonly emit: HftStreamEmit;
   readonly signal: AbortSignal | undefined;
 }
@@ -334,7 +336,8 @@ export async function generateHftVision(opts: HftVisionGeneration): Promise<void
     opts.vlm.tokenizer,
     opts.onText,
     TextStreamer,
-    opts.emit
+    opts.emit,
+    opts.keepSpecialTokens
   );
   const stopping_criteria = new InterruptableStoppingCriteria();
   if (opts.signal) {

@@ -11,8 +11,10 @@ import type {
   StructuredGenerationTaskInput,
   StructuredGenerationTaskOutput,
 } from "@workglow/ai";
-import { promptWithJsonSchema } from "@workglow/ai/provider-utils";
+import type { ThinkTagPart } from "@workglow/ai/provider-utils";
+import { createThinkTagFilter, promptWithJsonSchema } from "@workglow/ai/provider-utils";
 import { createPartialJsonStream } from "@workglow/util/worker";
+import { withoutResponseTemplate } from "./HFT_ConstrainedToolCall";
 import type { HfTransformersOnnxModelConfig } from "./HFT_ModelSchema";
 import {
   getPipeline,
@@ -36,7 +38,8 @@ export const HFT_StructuredGeneration: AiProviderRunFn<
   refuseHftVisionModel(model!, "HFT_StructuredGeneration");
   await withHftPipelineInUse(getPipelineCacheKey(model!), async () => {
     const generateText = (await getPipeline(model!, emit, {}, signal)) as TextGenerationPipeline;
-    const { TextStreamer, InterruptableStoppingCriteria } = await loadTransformersSDK();
+    const { TextStreamer, InterruptableStoppingCriteria, EosTokenCriteria } =
+      await loadTransformersSDK();
     const prompt = promptWithJsonSchema(input.prompt, input.outputSchema);
 
     const messages: Message[] = [{ role: "user", content: prompt }];
@@ -46,41 +49,23 @@ export const HFT_StructuredGeneration: AiProviderRunFn<
       add_generation_prompt: true,
     }) as string;
 
-    // A state machine skips <think>...</think> blocks and strips special tokens
-    // from each delta, so no full-string regex ever runs over the accumulated
-    // output. What survives is fed straight into the incremental JSON parser,
-    // which discards any remaining preamble ahead of the first '{'.
-    let inThinkBlock = false;
+    // Thinking is dropped and special tokens stripped from each delta, so no
+    // full-string regex ever runs over the accumulated output. What survives is
+    // fed straight into the incremental JSON parser, which discards any remaining
+    // preamble ahead of the first '{'. The JSON starts with the first token even
+    // where the prompt opened a `<think>` block (see the constraint below).
+    const think = createThinkTagFilter();
     const json = createPartialJsonStream({ skipPreamble: true });
+    const answerOf = (parts: ReadonlyArray<ThinkTagPart>): string =>
+      parts
+        .filter((part) => part.port === "text")
+        .map((part) => part.text.replace(/<\|[a-z_]+\|>/g, ""))
+        .join("");
 
     const streamer = createStreamingTextStreamer(
       generateText.tokenizer,
       (delta) => {
-        let cleanedDelta = "";
-        let remaining = delta;
-        while (remaining.length > 0) {
-          if (inThinkBlock) {
-            const closeIdx = remaining.indexOf("</think>");
-            if (closeIdx !== -1) {
-              inThinkBlock = false;
-              remaining = remaining.slice(closeIdx + "</think>".length);
-            } else {
-              remaining = ""; // still inside think block; discard rest of delta
-            }
-          } else {
-            const openIdx = remaining.indexOf("<think>");
-            if (openIdx !== -1) {
-              cleanedDelta += remaining.slice(0, openIdx).replace(/<\|[a-z_]+\|>/g, "");
-              inThinkBlock = true;
-              remaining = remaining.slice(openIdx + "<think>".length);
-            } else {
-              cleanedDelta += remaining.replace(/<\|[a-z_]+\|>/g, "");
-              remaining = "";
-            }
-          }
-        }
-
-        const partial = json.push(cleanedDelta);
+        const partial = json.push(answerOf(think.push(delta)));
         if (partial !== undefined) {
           emit({ type: "object-delta", port: "object", objectDelta: partial });
           return;
@@ -99,12 +84,19 @@ export const HFT_StructuredGeneration: AiProviderRunFn<
     // processor is what actually constrains decode to valid JSON for the schema.
     // Loaded dynamically because it statically imports the transformers SDK,
     // which the main-thread `/ai` entry must not pull in.
+    //
+    // It is not shown the response template: by one that describes thinking it
+    // would leave a block the prompt opened unconstrained until the model closes
+    // it, and a run that reaches its token limit first ends without any JSON.
     const { StructuredOutputProcessor } =
       await import("@huggingface/transformers-structured-output");
-    const processor = new StructuredOutputProcessor(generateText.tokenizer, {
-      type: "json_schema",
-      json_schema: input.outputSchema,
-    } as Extract<ResponseFormat, { type: "json_schema" }>);
+    const processor = new StructuredOutputProcessor(
+      withoutResponseTemplate(generateText.tokenizer),
+      {
+        type: "json_schema",
+        json_schema: input.outputSchema,
+      } as Extract<ResponseFormat, { type: "json_schema" }>
+    );
 
     const temperature = input.temperature ?? 0;
 
@@ -114,13 +106,19 @@ export const HFT_StructuredGeneration: AiProviderRunFn<
       do_sample: temperature > 0,
       return_full_text: false,
       streamer,
-      stopping_criteria: [stopping_criteria],
+      // The processor ends the JSON with the tokenizer's end token and throws if
+      // generation goes on, as it does where the model's config names another.
+      stopping_criteria: [
+        stopping_criteria,
+        new EosTokenCriteria(generateText.tokenizer.eos_token_id),
+      ],
       logits_processor: processor,
     });
 
     // The parser's last delta can lag the chunk that closed the object (a final
     // `"}` arrives as one piece), and the task's accumulated deltas win over the
     // finish payload, so the authoritative object goes out as a delta first.
+    json.push(answerOf(think.flush()));
     const object = json.finishObject();
     emit({ type: "object-delta", port: "object", objectDelta: object });
     emit({ type: "finish", data: { object } as StructuredGenerationTaskOutput });
