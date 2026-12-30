@@ -53,7 +53,7 @@ describe("Gemini long-context pricing", () => {
   it("bills gemini-2.5-pro flat at Gemini 3.8 Flash rates, which serve it since 2026-12-01", () => {
     const pricing = getGeminiModelPricing("gemini-2.5-pro");
     expect(pricing?.usageTiers).toBeUndefined();
-    expect(inputRate(pricing, 250_000)).toBeCloseTo(0.75, 10);
+    expect(inputRate(pricing, 250_000)).toBeCloseTo(1.5, 10);
     expect(pricing?.output).toBe(getGeminiModelPricing("gemini-3.8-flash")?.output);
   });
 

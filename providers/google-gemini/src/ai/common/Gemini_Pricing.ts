@@ -34,30 +34,29 @@ export const GEMINI_PRICING: Record<string, ModelPricing> = {
   "gemini-4-carbon": { currency: "USD", input: 4, output: 20, cached: 0.2 },
   "gemini-4-argon": { currency: "USD", input: 4, output: 20, cached: 0.2 },
   "gemini-4-hydrogen": { currency: "USD", input: 1.5, output: 7.5, cached: 0.075 },
-  // Gemini 3.6-3.8 Flash share one introductory price through 2026-12-31. From
-  // 2027-01-01 Google lists input $1.50, output $7.50, cached $0.15 and storage
-  // $1.00 per 1M tokens per hour; these cards, and gemini-2.5-pro's, which
-  // bills at 3.8 Flash rates, need updating then.
+  // Gemini 3.8 and 3.6 Flash carry the rates Google lists from 2027-01-01.
+  // Requests to 3.7 Flash are served by 3.8 Flash and those to 3.5 Flash by 3.6
+  // Flash, so their cards carry the same rates.
   "gemini-3.8-flash": {
     currency: "USD",
-    input: 0.75,
-    output: 3.75,
-    cached: 0.075,
-    cacheStoragePerHour: 0.5,
+    input: 1.5,
+    output: 7.5,
+    cached: 0.15,
+    cacheStoragePerHour: 1.0,
   },
   "gemini-3.7-flash": {
     currency: "USD",
-    input: 0.75,
-    output: 3.75,
-    cached: 0.075,
-    cacheStoragePerHour: 0.5,
+    input: 1.5,
+    output: 7.5,
+    cached: 0.15,
+    cacheStoragePerHour: 1.0,
   },
   "gemini-3.6-flash": {
     currency: "USD",
-    input: 0.75,
-    output: 3.75,
-    cached: 0.075,
-    cacheStoragePerHour: 0.5,
+    input: 1.5,
+    output: 7.5,
+    cached: 0.15,
+    cacheStoragePerHour: 1.0,
   },
   "gemini-3.5-flash-lite": {
     currency: "USD",
@@ -69,7 +68,7 @@ export const GEMINI_PRICING: Record<string, ModelPricing> = {
   "gemini-3.5-flash": {
     currency: "USD",
     input: 1.5,
-    output: 9,
+    output: 7.5,
     cached: 0.15,
     cacheStoragePerHour: 1.0,
   },
@@ -115,13 +114,13 @@ export const GEMINI_PRICING: Record<string, ModelPricing> = {
     cacheStoragePerHour: 1.0,
   },
   // Deprecated: since 2026-12-01 requests are served by gemini-3.8-flash and
-  // billed at its rates, introductory price and its 2027-01-01 change included.
+  // billed at its rates, which this card carries.
   "gemini-2.5-pro": {
     currency: "USD",
-    input: 0.75,
-    output: 3.75,
-    cached: 0.075,
-    cacheStoragePerHour: 0.5,
+    input: 1.5,
+    output: 7.5,
+    cached: 0.15,
+    cacheStoragePerHour: 1.0,
   },
   // Text input; image, audio and video inputs bill higher and are not modelled.
   "gemini-embedding-2": { currency: "USD", input: 0.2, output: 0 },
