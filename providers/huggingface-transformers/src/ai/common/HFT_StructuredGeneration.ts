@@ -38,7 +38,8 @@ export const HFT_StructuredGeneration: AiProviderRunFn<
   refuseHftVisionModel(model!, "HFT_StructuredGeneration");
   await withHftPipelineInUse(getPipelineCacheKey(model!), async () => {
     const generateText = (await getPipeline(model!, emit, {}, signal)) as TextGenerationPipeline;
-    const { TextStreamer, InterruptableStoppingCriteria } = await loadTransformersSDK();
+    const { TextStreamer, InterruptableStoppingCriteria, EosTokenCriteria } =
+      await loadTransformersSDK();
     const prompt = promptWithJsonSchema(input.prompt, input.outputSchema);
 
     const messages: Message[] = [{ role: "user", content: prompt }];
@@ -105,7 +106,12 @@ export const HFT_StructuredGeneration: AiProviderRunFn<
       do_sample: temperature > 0,
       return_full_text: false,
       streamer,
-      stopping_criteria: [stopping_criteria],
+      // The processor ends the JSON with the tokenizer's end token and throws if
+      // generation goes on, as it does where the model's config names another.
+      stopping_criteria: [
+        stopping_criteria,
+        new EosTokenCriteria(generateText.tokenizer.eos_token_id),
+      ],
       logits_processor: processor,
     });
 

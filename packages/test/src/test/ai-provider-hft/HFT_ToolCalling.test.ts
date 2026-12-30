@@ -634,9 +634,18 @@ describe("HFT_ToolCalling constrained decoding", () => {
     ]);
   });
 
+  it("stops at the end token the constraint writes, whatever the model's own is", async () => {
+    const { opts } = await runForced("get_time", ['{"name": "get_time", "arguments": {}}']);
+    const stops = (last: bigint): boolean =>
+      opts[0].stopping_criteria.some((criterion: any) => criterion([[1n, last]], [])[0]);
+    expect(stops(0n)).toBe(true);
+    expect(stops(8n)).toBe(false);
+  });
+
   it("does not constrain an auto turn", async () => {
     const { opts } = await runForced("auto", [TOOL_PIECES.join("")]);
     expect(opts[0].logits_processor).toBe(undefined);
+    expect(opts[0].stopping_criteria).toHaveLength(1);
     expect(opts[0].prompt.endsWith("<tool_call>\n")).toBe(false);
   });
 

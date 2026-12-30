@@ -659,7 +659,8 @@ export const HFT_ToolCalling: AiProviderRunFn<
   const isCheckpoint = sessionContext?.prefix !== undefined;
   await withHftPipelineInUse(getPipelineCacheKey(model!), async () => {
     const generateText = (await getPipeline(model!, emit, {}, signal)) as TextGenerationPipeline;
-    const { TextStreamer, InterruptableStoppingCriteria } = await loadTransformersSDK();
+    const { TextStreamer, InterruptableStoppingCriteria, EosTokenCriteria } =
+      await loadTransformersSDK();
     const modelFamily = detectModelFamilyFromConfig(model!);
 
     const modelPath = model!.provider_config.model_path;
@@ -863,7 +864,11 @@ export const HFT_ToolCalling: AiProviderRunFn<
           ...hftSamplingOptions(input.temperature, "model-default"),
           return_full_text: false,
           streamer,
-          stopping_criteria: [stopping_criteria],
+          // The processor ends the call with the tokenizer's end token and throws if
+          // generation goes on, as it does where the model's config names another.
+          stopping_criteria: active
+            ? [stopping_criteria, new EosTokenCriteria(generateText.tokenizer.eos_token_id)]
+            : [stopping_criteria],
           ...(active ? { logits_processor: active.processor } : {}),
           ...(past_key_values ? { past_key_values } : {}),
         });
@@ -892,10 +897,9 @@ export const HFT_ToolCalling: AiProviderRunFn<
       };
     };
 
-    // A grammar that cannot finish (the engine reaches a dead end, or its EOS is
-    // not the model's) must not turn a call that decoded freely before into a
-    // failed turn. Nothing of a constrained attempt reached the text ports, so
-    // the free attempt starts clean.
+    // A grammar that cannot finish (the engine reaches a dead end) must not turn a
+    // call that decoded freely before into a failed turn. Nothing of a constrained
+    // attempt reached the text ports, so the free attempt starts clean.
     let turn: Awaited<ReturnType<typeof decode>>;
     try {
       turn = await decode(grammar);

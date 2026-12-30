@@ -45,6 +45,7 @@ const outputSchema = {
 const STREAMED_JSON = '{"sentiment":"negative","topic":"price"}';
 
 interface GenerateCall {
+  readonly stopping_criteria: unknown;
   readonly logits_processor: unknown;
   readonly do_sample: unknown;
   readonly max_new_tokens: unknown;
@@ -80,6 +81,7 @@ function makeFakePipeline(
   };
   const pipeline: any = async (_prompt: unknown, opts: Record<string, unknown>) => {
     generateCalls.push({
+      stopping_criteria: opts.stopping_criteria,
       logits_processor: opts.logits_processor,
       do_sample: opts.do_sample,
       max_new_tokens: opts.max_new_tokens,
@@ -246,6 +248,19 @@ describe("HFT_StructuredGeneration constrained decoding", () => {
     expect(
       await finishedObject(["<th", "ink>", ABANDONED_DRAFT, "</", "think>", STREAMED_JSON])
     ).toEqual({ sentiment: "negative", topic: "price" });
+  });
+
+  // The processor throws on a step after the tokenizer's end token, and a model's
+  // generation config can name another one (Qwen3.5-0.8B's does).
+  it("stops at the end token the constraint writes", async () => {
+    fake.pipeline.tokenizer.eos_token_id = 7;
+    const input: StructuredGenerationTaskInput = { model, prompt: "Classify this.", outputSchema };
+    await runFn(input, model, undefined as never, emitNoop);
+
+    const criteria = fake.generateCalls[0]!.stopping_criteria as any[];
+    const stops = (last: bigint): boolean => criteria.some((c) => c([[1n, last]], [])[0]);
+    expect(stops(7n)).toBe(true);
+    expect(stops(8n)).toBe(false);
   });
 
   // Thinking spends the same token limit as the answer, so a prompt that opens a
