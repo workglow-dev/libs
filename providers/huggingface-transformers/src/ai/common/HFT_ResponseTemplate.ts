@@ -55,7 +55,10 @@ const REASONING_FIELDS: ReadonlySet<string> = new Set([
  */
 const END_OF_TEXT = "\uFFFF";
 
-/** Content parsers that read whatever is there, so half a body looks like a whole one. */
+/**
+ * Content parsers that take what they recognize and pass over the rest, so half a
+ * body looks like a whole one. A call one of them reads is held to its whole body.
+ */
 const LENIENT_PARSERS: ReadonlySet<string> = new Set(["xml-inline", "kv-lines"]);
 
 /**
@@ -77,11 +80,19 @@ interface CompiledTemplate {
   readonly describesThinking: boolean;
   /** Parses the text of one tool call, from its opening delimiter to the end of its body. */
   readonly call: object;
-  /** An opening delimiter to parse a call by, where the template gives it as literal text. */
+  /** A call's delimiters, where the template gives them as literal text. */
   readonly callOpening: string;
+  readonly callClosing: string;
   /** Whether a call takes something from its closing delimiter, which `call` then needs too. */
   readonly readsClosing: boolean;
-  readonly lenient: boolean;
+  readonly lenient: LenientFormat | undefined;
+}
+
+interface LenientFormat {
+  /** `call` with every argument left as text, for one its value parser rejects. */
+  readonly textCall: object;
+  /** Whether the content parser would pass over some of `body`, where it does not throw itself. */
+  readonly passesOver: (body: string) => boolean;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -100,6 +111,52 @@ function capturing(name: string, pattern: string): string {
       group === undefined ? escape : `\\${Number(group) + 1}`
     );
   return `${flags}(?P<${name}>${shifted})`;
+}
+
+/** A tag pattern of the usual shape: literal text, the key, the value, then the closing tag. */
+const TAG_PATTERN =
+  /^(?:\\s\*)?([^()|]+)(\(\?P?<key>[^()]+\)[^()|]*)\(\?P?<value>(\.|\[\\s\\S\])([*+]\??)\)([\s\S]+)$/;
+
+/**
+ * `pattern` for a body that has to be tags and nothing else. Transformers.js
+ * throws on a match without a key, which is what a character outside every tag is.
+ *
+ * A value may hold a closing tag, so it ends only at one that another parameter or
+ * the end of the body follows. It may not hold an opening one: that is as likely
+ * the next parameter, or the next call's, as text of its own.
+ */
+function wholeBodyPattern(pattern: string): string {
+  const parts = TAG_PATTERN.exec(pattern);
+  if (parts === null) return `${pattern}|\\S`;
+  const [, open, key, any, quantifier, close] = parts;
+  const value = `(?P<value>(?:(?!${open})${any})${quantifier})`;
+  return `${open}${key}${value}(?:${close})(?=\\s*(?:${open}|\\Z))|\\S`;
+}
+
+/** `call`, whose content parser is a lenient one, made to reject a body it does not read whole. */
+function compileLenient(call: TemplateField): { call: TemplateField; lenient: LenientFormat } {
+  const args = isRecord(call.content_args) ? { ...call.content_args } : {};
+  if (typeof args.tag_pattern === "string") args.tag_pattern = wholeBodyPattern(args.tag_pattern);
+  const { value_parser: _valueParser, ...textArgs } = args;
+  const lineSeparator = typeof args.line_sep === "string" ? args.line_sep : "\n";
+  const keySeparator = typeof args.kv_sep === "string" ? args.kv_sep : ":";
+  return {
+    call: { ...call, content_args: args },
+    lenient: {
+      textCall: { ...call, content_args: textArgs },
+      passesOver: (body) =>
+        call.content === "kv-lines" &&
+        body
+          .split(lineSeparator)
+          .some((line) => line.trim().length > 0 && !line.includes(keySeparator)),
+    },
+  };
+}
+
+/** `body` without the `</function>` that some templates leave to it. */
+function withoutFunctionEnd(body: string): string {
+  const trimmed = body.trimEnd();
+  return trimmed.endsWith("</function>") ? trimmed.slice(0, -"</function>".length) : body;
 }
 
 const NAMED_GROUP = /\(\?P?<(?![=!])/;
@@ -165,20 +222,31 @@ function compileTemplate(template: object): CompiledTemplate | undefined {
   };
 
   const {
-    close: _close,
+    close,
     close_pattern: closePattern,
     repeats: _repeats,
-    ...call
+    ...field
   } = (fields[TOOL_CALLS] ?? {}) as TemplateField;
   const readsClosing = typeof closePattern === "string" && NAMED_GROUP.test(closePattern);
-  if (readsClosing) call.close_pattern = closePattern;
-  const literal: unknown = Array.isArray(call.open) ? call.open[0] : call.open;
+  if (readsClosing) field.close_pattern = closePattern;
+  const { call, lenient } = LENIENT_PARSERS.has(String(field.content))
+    ? compileLenient(field)
+    : { call: field, lenient: undefined };
+  const literal = (delimiter: unknown): string => {
+    const text: unknown = Array.isArray(delimiter) ? delimiter[0] : delimiter;
+    return typeof text === "string" ? text : "";
+  };
+  const callTemplate = (toolCalls: object): object => ({
+    ...anchor,
+    fields: { [TOOL_CALLS]: toolCalls },
+  });
   const compiled: CompiledTemplate = {
     regions,
     describesThinking: Object.keys(fields).some((name) => REASONING_FIELDS.has(name)),
-    lenient: LENIENT_PARSERS.has(String(call.content)),
-    call: { ...anchor, fields: { [TOOL_CALLS]: call } },
-    callOpening: typeof literal === "string" ? literal : "",
+    lenient: lenient && { ...lenient, textCall: callTemplate(lenient.textCall) },
+    call: callTemplate(call),
+    callOpening: literal(field.open),
+    callClosing: literal(close),
     readsClosing,
   };
   compiledTemplates.set(template, compiled);
@@ -314,9 +382,11 @@ function heldPromptText(parser: HftResponseParser): string {
  * describes only the answer does not stop the model from thinking.
  *
  * A call the template cannot read is offered to the parser for `family`, first by
- * itself and then with what follows it, and dropped if that fails too. So is one
- * cut off before it was finished, when its format would read the missing half as
- * arguments never given.
+ * itself and then with what follows it, and dropped if that fails too. One in a
+ * format read by a lenient parser is not: the family parsers are as lenient, and
+ * would run it with the arguments they made out. It is read again with what
+ * follows it by the template alone, and dropped if it was cut off before it was
+ * finished, when the missing half would pass for arguments never given.
  */
 export function createHftResponseRouter(options: {
   readonly tokenizer: PreTrainedTokenizer;
@@ -353,12 +423,49 @@ export function createHftResponseRouter(options: {
   const content = options.createContentRouter(
     !compiled.describesThinking && prompt.trimEnd().endsWith("<think>")
   );
-  const castBy = castingTools(tools, compiled.lenient);
+  const castBy = castingTools(tools, compiled.lenient !== undefined);
   const calls: ToolCall[] = [];
-  /** A finished call nothing could read, and the text after it. */
-  let unread: string | undefined;
+  /** A finished call nothing could read, with the text after it, and the tag that ended it. */
+  let unread: { readonly opening: string; body: string; readonly end: string } | undefined;
   let sawCall = false;
   let flushed = false;
+
+  const readByTemplate = (template: object, markup: string): ToolCall[] => {
+    const message = tokenizer.parse_response(markup, {
+      prefix: "",
+      tools: castBy,
+      response_template: template,
+    }) as Record<string, unknown>;
+    return toToolCalls(message[TOOL_CALLS]).map((call) => withoutParamsWrapper(call, tools));
+  };
+
+  /** Reads the whole of `body`, or throws. */
+  const readBody = (opening: string, body: string, closing: string): ToolCall[] => {
+    const { lenient } = compiled;
+    const end = compiled.readsClosing ? closing : "";
+    if (lenient === undefined) return readByTemplate(compiled.call, `${opening}${body}${end}`);
+    const inner = withoutFunctionEnd(body);
+    if (lenient.passesOver(inner)) throw new Error("tool call holds text that is no argument");
+    const markup = `${opening}${inner}${end}`;
+    try {
+      return readByTemplate(compiled.call, markup);
+    } catch {
+      return readByTemplate(lenient.textCall, markup);
+    }
+  };
+
+  const recoverUnread = (call: NonNullable<typeof unread>): ReadonlyArray<ToolCall> => {
+    if (compiled.lenient === undefined) {
+      return parseToolCalls(`${call.opening}${call.body}`, { parser: family }).tool_calls;
+    }
+    const end = call.end.length > 0 ? call.body.lastIndexOf(call.end) : -1;
+    if (end < 0) return [];
+    try {
+      return readBody(call.opening, call.body.slice(0, end), call.body.slice(end).trimEnd());
+    } catch {
+      return [];
+    }
+  };
 
   /**
    * A call ends at the first closing tag, which may be one its own arguments
@@ -366,7 +473,7 @@ export function createHftResponseRouter(options: {
    */
   const settleUnread = (): void => {
     if (unread === undefined) return;
-    const recovered = parseToolCalls(unread, { parser: family }).tool_calls;
+    const recovered = recoverUnread(unread);
     unread = undefined;
     if (recovered.length > 0) calls.push(...recovered);
     else getLogger().warn("HFT: dropped a tool call that could not be read");
@@ -393,18 +500,22 @@ export function createHftResponseRouter(options: {
     let read: ToolCall[];
     try {
       if (truncated && compiled.lenient) throw new Error("tool call was cut off");
-      const message = tokenizer.parse_response(compiled.readsClosing ? asText : markup, {
-        prefix: "",
-        tools: castBy,
-        response_template: compiled.call,
-      }) as Record<string, unknown>;
-      read = toToolCalls(message[TOOL_CALLS]).map((call) => withoutParamsWrapper(call, tools));
+      read = readBody(opening, body, region.closing ?? "");
     } catch (error) {
       if (truncated) {
         getLogger().warn("HFT: dropped a tool call that was cut off", {
           error: error instanceof Error ? error.message : String(error),
         });
         sawCall = true;
+        return;
+      }
+      if (compiled.lenient) {
+        sawCall = true;
+        settleUnread();
+        const closing = region.closing ?? compiled.callClosing;
+        // A call can close with several tags, and the text between them vary.
+        const end = closing.slice(Math.max(closing.lastIndexOf("<"), 0)).trim();
+        unread = { opening, body: `${body}${closing}`, end };
         return;
       }
       // Some family parsers read a call only between its tags.
@@ -416,7 +527,8 @@ export function createHftResponseRouter(options: {
           return;
         }
         sawCall = true;
-        unread = `${unread ?? ""}${tagged}`;
+        unread ??= { opening: "", body: "", end: "" };
+        unread.body += tagged;
         return;
       }
     }
@@ -437,7 +549,7 @@ export function createHftResponseRouter(options: {
           emit({ type: "text-delta", port: "reasoning", textDelta: text });
           continue;
         }
-        if (unread !== undefined) unread += text;
+        if (unread !== undefined) unread.body += text;
         content.feed(text);
       } else if (event.field === TOOL_CALLS) {
         // Whitespace held from the prompt went into the call's opening tag.

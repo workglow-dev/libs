@@ -479,7 +479,8 @@ keep the base answer, `active`.
 
 **An HF Transformers tool-calling turn is read by the model's own `response_template`** when its
 tokenizer ships one (`HFT_ResponseTemplate.ts`), and by `<think>` tags plus the family parsers of
-`ToolCallParsers.ts` otherwise; those parsers are also tried on a call the template cannot read. A
+`ToolCallParsers.ts` otherwise; those parsers are also tried on a call the template cannot read,
+unless its format is XML or `key: value` lines, where a body not understood whole is dropped. A
 template types arguments by the tool's schema and needs no family guessed from the model path. It
 is split in two first, one part that finds the regions and one that parses a call's body, because
 the Transformers.js parser throws on a region that does not parse and would take the turn's text
