@@ -527,6 +527,16 @@ describe("HF Diffusers disk cache: completed loads", () => {
     expect(await (await open()).isComplete("picture")).toBe(false);
   });
 
+  it("does not record a load whose files were removed while it was reading", async () => {
+    const { cache, load } = await restart();
+    await bytes(await get(cache, 0, 1000));
+    await cache.remove([REPO]);
+    await bytes(await get(cache, 1000, 2000));
+    await load.complete();
+    load.end();
+    expect(await cache.isComplete("picture")).toBe(false);
+  });
+
   it("removes a repo with the record of every load that read it, and nothing else", async () => {
     await loadOnce();
     hub.files.set("acme/other/resolve/main/x.bin", Buffer.from("other"));

@@ -52,8 +52,11 @@ interface IGpuLike {
 const WEBGPU_MODULE = "webgpu";
 const FAKE_INDEXEDDB_MODULE = "fake-indexeddb";
 
-let _runtime: Promise<IHfdRuntimeState> | undefined;
+let _gpu: Promise<IHfdRuntimeState["gpu"]> | undefined;
 let _state: IHfdRuntimeState | undefined;
+let _stateOverride: IHfdRuntimeState | undefined;
+/** Whether `globalThis.indexedDB` is the in-memory stand-in rather than the platform's own. */
+let _memoryStoreInstalled = false;
 
 export function isHfdServerRuntime(): boolean {
   const proc = (globalThis as { process?: { versions?: { node?: string } } }).process;
@@ -99,13 +102,14 @@ export async function ensureHfdMemoryStore(): Promise<HfdWeightCacheKind> {
       /* @vite-ignore */ FAKE_INDEXEDDB_MODULE
     )) as unknown as IFakeIndexedDbModule;
     Object.assign(globalThis, { indexedDB: mod.indexedDB, IDBKeyRange: mod.IDBKeyRange });
+    _memoryStoreInstalled = true;
     return "memory";
   } catch {
     return "none";
   }
 }
 
-async function setUp(options: IHfdRuntimeOptions): Promise<IHfdRuntimeState> {
+async function setUpGpu(options: IHfdRuntimeOptions): Promise<IHfdRuntimeState["gpu"]> {
   let gpu: IHfdRuntimeState["gpu"] = "native";
   if (!navigatorGpu()) {
     if (!isHfdServerRuntime()) {
@@ -124,34 +128,35 @@ async function setUp(options: IHfdRuntimeOptions): Promise<IHfdRuntimeState> {
         : "Hugging Face Diffusers found no WebGPU adapter: the browser exposes WebGPU but no GPU it can use."
     );
   }
-  let weightCache: HfdWeightCacheKind = "indexeddb";
-  if (options.cacheDir !== undefined && isHfdServerRuntime()) {
-    weightCache = "disk";
-  } else if (typeof (globalThis as { indexedDB?: unknown }).indexedDB === "undefined") {
-    weightCache = isHfdServerRuntime() ? await ensureHfdMemoryStore() : "none";
+  return gpu;
+}
+
+async function resolveWeightCache(options: IHfdRuntimeOptions): Promise<HfdWeightCacheKind> {
+  if (options.cacheDir !== undefined && isHfdServerRuntime()) return "disk";
+  if (typeof (globalThis as { indexedDB?: unknown }).indexedDB === "undefined") {
+    return isHfdServerRuntime() ? ensureHfdMemoryStore() : "none";
   }
-  return { gpu, weightCache };
+  return _memoryStoreInstalled ? "memory" : "indexeddb";
 }
 
 /**
- * Makes WebGPU and a weight cache available to the SDK, once per thread. A browser's own
- * `navigator.gpu` and `indexedDB` are used as they are; Node and Bun get the `webgpu` addon and,
- * unless weights are kept on disk, an in-memory IndexedDB. A failure is not remembered, so a later call tries again.
+ * Makes WebGPU and a weight cache available to the SDK. A browser's own `navigator.gpu` and
+ * `indexedDB` are used as they are; Node and Bun get the `webgpu` addon and, unless weights are
+ * kept on disk, an in-memory IndexedDB. WebGPU is set up once per thread, and a failure is not
+ * remembered, so a later call tries again. Where weights are kept follows the options of each
+ * call, since a host may name a cache folder after the first load.
  */
 export async function ensureHfdRuntime(
   options: IHfdRuntimeOptions = {}
 ): Promise<IHfdRuntimeState> {
-  _runtime ??= setUp(options).then(
-    (state) => {
-      _state = state;
-      return state;
-    },
-    (err: unknown) => {
-      _runtime = undefined;
-      throw err;
-    }
-  );
-  return _runtime;
+  if (_stateOverride) return _stateOverride;
+  _gpu ??= setUpGpu(options).catch((err: unknown) => {
+    _gpu = undefined;
+    throw err;
+  });
+  const gpu = await _gpu;
+  _state = { gpu, weightCache: await resolveWeightCache(options) };
+  return _state;
 }
 
 /** The state {@link ensureHfdRuntime} settled on, or `undefined` before it has run. */
@@ -162,5 +167,6 @@ export function getHfdRuntimeState(): IHfdRuntimeState | undefined {
 /** @internal Test-only: forget the runtime so the next call sets it up again. */
 export function _resetHfdRuntimeForTesting(state?: IHfdRuntimeState): void {
   _state = state;
-  _runtime = state ? Promise.resolve(state) : undefined;
+  _stateOverride = state;
+  _gpu = undefined;
 }

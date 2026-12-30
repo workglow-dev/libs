@@ -102,10 +102,11 @@ export async function loadHfdSdk(): Promise<IHfdSdk> {
   if (_sdkOverride) return _sdkOverride;
   _loadPromise ??= import("@huggingface/diffusers")
     .then((mod) => mod as unknown as IHfdSdk)
-    .catch(() => {
+    .catch((err: unknown) => {
       _loadPromise = undefined;
       throw new Error(
-        "@huggingface/diffusers is required for Hugging Face Diffusers tasks. Install it with: bun add @huggingface/diffusers"
+        "@huggingface/diffusers is required for Hugging Face Diffusers tasks. Install it with: bun add @huggingface/diffusers",
+        { cause: err }
       );
     });
   return _loadPromise;

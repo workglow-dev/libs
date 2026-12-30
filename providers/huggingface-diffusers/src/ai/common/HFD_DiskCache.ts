@@ -271,6 +271,10 @@ export class HfdDiskCache {
     for (const url of [...this.checks.keys()]) {
       if (repos.includes(parseHubFile(url)?.repo ?? "")) this.checks.delete(url);
     }
+    // A load still reading them loses ranges it has already had, so it must not be recorded.
+    for (const load of this.loads) {
+      if (repos.some((repo) => load.repos.has(repo))) load.unstored = true;
+    }
     const records = this.store.path("loads");
     for (const name of await this.store.list(records)) {
       const file = `${records}/${name}`;

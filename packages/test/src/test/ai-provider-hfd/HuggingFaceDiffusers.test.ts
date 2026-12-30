@@ -28,6 +28,7 @@ import {
   clearHfdPipelines,
   closeHfdDiskCache,
   configureHfdPipelineCache,
+  ensureHfdRuntime,
   HFD_Download,
   HFD_DownloadRemove,
   HFD_ImageEdit,
@@ -41,7 +42,7 @@ import {
 } from "@workglow/huggingface-diffusers/ai-runtime";
 import { PermanentJobError } from "@workglow/job-queue";
 import { imageValueFromBuffer, isNodeImageValue } from "@workglow/util/media";
-import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
+import { IDBFactory, IDBKeyRange, IDBObjectStore as FDBObjectStore } from "fake-indexeddb";
 import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -713,6 +714,34 @@ describe("HF Diffusers weight cache", () => {
     expect(files).toEqual([{ url: bonsaiFile, size: 1000, cachedBytes: 992 }]);
   });
 
+  it("reports a failed read once, leaving no second rejection unhandled", async () => {
+    await seedFile(`${hfdRepoUrlPrefix(BONSAI)}main/a.safetensors`, 100, [[0, 10]]);
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => void unhandled.push(reason);
+    const listeners = process.listeners("unhandledRejection");
+    process.removeAllListeners("unhandledRejection");
+    process.on("unhandledRejection", onUnhandled);
+    const getAll = vi.spyOn(FDBObjectStore.prototype, "getAll").mockImplementation(function (
+      this: IDBObjectStore
+    ) {
+      // The transaction fails under its reads, as it does when the store cannot be read.
+      const failing = this.getAllKeys();
+      queueMicrotask(() => {
+        this.transaction.abort();
+      });
+      return failing as unknown as IDBRequest<unknown[]>;
+    } as never);
+    try {
+      await expect(hfdCachedFiles([BONSAI])).rejects.toBeDefined();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(unhandled).toEqual([]);
+    } finally {
+      getAll.mockRestore();
+      process.off("unhandledRejection", onUnhandled);
+      for (const listener of listeners) process.on("unhandledRejection", listener);
+    }
+  });
+
   it("model.info reads cache state and residency without loading", async () => {
     const model = cfg(BONSAI);
     const info = async () => {
@@ -889,6 +918,30 @@ describe("HF Diffusers weights on disk", () => {
 // ---------------------------------------------------------------------------
 // Search
 // ---------------------------------------------------------------------------
+
+describe("HF Diffusers runtime", () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+
+  beforeEach(() => {
+    Object.defineProperty(globalThis, "navigator", {
+      value: { gpu: { requestAdapter: async () => ({}) } },
+      configurable: true,
+    });
+    delete (globalThis as { indexedDB?: unknown }).indexedDB;
+    _resetHfdRuntimeForTesting();
+  });
+
+  afterEach(() => {
+    if (original) Object.defineProperty(globalThis, "navigator", original);
+    else delete (globalThis as { navigator?: unknown }).navigator;
+  });
+
+  it("follows a cache folder configured or dropped after the first load", async () => {
+    expect((await ensureHfdRuntime({})).weightCache).toBe("memory");
+    expect((await ensureHfdRuntime({ cacheDir: "/models" })).weightCache).toBe("disk");
+    expect((await ensureHfdRuntime({})).weightCache).toBe("memory");
+  });
+});
 
 describe("HF Diffusers model.search", () => {
   it("lists the SDK's image and upscale checkpoints, with their capabilities", async () => {

@@ -140,8 +140,9 @@ export async function hfdCachedFiles(repos: readonly string[]): Promise<readonly
         request(tx.objectStore(CHUNKS).getAllKeys(r.chunks)),
       ]);
     });
-    const finished = done(tx);
-    for (const [metaKeys, metaValues, chunkKeys] of await Promise.all(reads)) {
+    // Awaited together: a failed read fails the transaction too, and neither may go unhandled.
+    const [rows] = await Promise.all([Promise.all(reads), done(tx)]);
+    for (const [metaKeys, metaValues, chunkKeys] of rows) {
       metaKeys.forEach((key, i) => {
         if (typeof key !== "string") return;
         const size = (metaValues[i] as { size?: unknown } | undefined)?.size;
@@ -156,7 +157,6 @@ export async function hfdCachedFiles(repos: readonly string[]): Promise<readonly
         files.set(url, row);
       }
     }
-    await finished;
   });
   return [...files].map(([url, row]) => ({ url, ...row }));
 }
