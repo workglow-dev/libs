@@ -156,6 +156,22 @@ describe("Gemini profile invariants", () => {
     }
   });
 
+  it.each([
+    "gemini-3.8-flash",
+    "gemini-3.7-flash",
+    "gemini-3.6-flash",
+    "gemini-3.5-flash",
+    "gemini-2.5-pro",
+  ])("prices %s at the Flash list rates", (id) => {
+    expect(getGeminiModelPricing(id)).toEqual({
+      currency: "USD",
+      input: 1.5,
+      output: 7.5,
+      cached: 0.15,
+      cacheStoragePerHour: 1.0,
+    });
+  });
+
   it("prices a routed model with its own card at its target's rates", () => {
     const at = new Date("2026-12-20T00:00:00Z");
     const routed = Object.keys(GEMINI_PRICING).flatMap((id) => {
