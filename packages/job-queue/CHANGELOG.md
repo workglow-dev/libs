@@ -1,5 +1,9 @@
 # @workglow/job-queue
 
+## 0.6.22
+
+_No changes in this package._
+
 ## 0.6.21
 
 ### Bug Fixes

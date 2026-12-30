@@ -1,5 +1,20 @@
 # @workglow/test
 
+## 0.6.22
+
+### Features
+
+#### huggingface-diffusers
+
+- keep model files on disk on Node and Bun
+- add Diffusers.js provider with pipeline load and unload
+
+### Bug Fixes
+
+#### huggingface-diffusers
+
+- label a load read from the weight cache as loading
+
 ## 0.6.21
 
 ### Bug Fixes

@@ -63,8 +63,8 @@ function metaPackageDependencies(): ReadonlySet<string> {
  * without already knowing the package name.
  *
  * Not every provider is in the meta-package, and that is house style rather
- * than a defect: `cactus`, `mlx`, `llamacpp-server` and `stable-diffusion-server`
- * serve capabilities several reachable providers also serve, so their absence
+ * than a defect: `cactus`, `mlx`, `llamacpp-server`, `stable-diffusion-server` and
+ * `huggingface-diffusers` serve capabilities several reachable providers also serve, so their absence
  * costs a choice. What this asserts is narrower — that no registered task is
  * left with NO reachable provider at all.
  */

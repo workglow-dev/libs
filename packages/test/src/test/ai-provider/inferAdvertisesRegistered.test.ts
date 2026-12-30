@@ -10,6 +10,7 @@ import { _testOnly as cactus } from "@workglow/cactus/ai";
 import { _testOnly as chromeAi } from "@workglow/chrome-ai/ai";
 import { _testOnly as deepseek, DEEPSEEK_PRICING } from "@workglow/deepseek/ai";
 import { _testOnly as gemini, GEMINI_PRICING } from "@workglow/google-gemini/ai";
+import { _testOnly as hfd } from "@workglow/huggingface-diffusers/ai";
 import { _testOnly as hfi } from "@workglow/huggingface-inference/ai";
 import { _testOnly as hft } from "@workglow/huggingface-transformers/ai";
 import { _testOnly as llamaServer } from "@workglow/llamacpp-server/ai";
@@ -297,6 +298,20 @@ const PROVIDER_CASES: readonly {
     registered: cactus.CACTUS_RUN_FNS.map((r) => r.serves),
     inferred: inferEach(["needle-26m"], (id) =>
       new cactus.CactusQueuedProvider().inferCapabilities(model("LOCAL_CACTUS", id))
+    ),
+  },
+  {
+    name: "huggingface-diffusers",
+    registered: servesOf(hfd.HFD_RUN_FN_SPECS),
+    inferred: inferEach(
+      [
+        "prism-ml/bonsai-image-ternary-4B-mlx-2bit",
+        "unsloth/Qwen-Image-2.1-Turbo-GGUF",
+        "kandinskylab/Kandinsky-ImageSR-2.0-Diffusers",
+        "Wan-AI/Wan2.1-T2V-1.3B-Diffusers",
+      ],
+      (id) =>
+        new hfd.HuggingFaceDiffusersQueuedProvider().inferCapabilities(model("HF_DIFFUSERS", id))
     ),
   },
   {
