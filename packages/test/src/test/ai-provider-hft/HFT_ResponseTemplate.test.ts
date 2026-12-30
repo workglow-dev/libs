@@ -305,6 +305,31 @@ describe("HFT tool calling with a response_template", () => {
     expect(turn.streamerOptions.skip_special_tokens).toBe(true);
   });
 
+  it.each(SPLITS)(
+    "loses only a call whose opening tag leaves the name out, %s",
+    async (_, split) => {
+      const { qwen35 } = RESPONSE_TEMPLATES;
+      const template = {
+        ...qwen35,
+        fields: {
+          ...qwen35.fields,
+          tool_calls: {
+            ...qwen35.fields.tool_calls,
+            open_pattern: "<tool_call>\\s*(?:<function=(?P<name>[^>\\n]+)>)?",
+            close_pattern: undefined,
+            close: "</tool_call>",
+          },
+        },
+      };
+      const nameless = "<tool_call>\n<parameter=city>\nParis\n</parameter>\n</tool_call>";
+      const turn = await decode("qwen35", split(`On it.${nameless}${XML_CALL}Bye.`), {
+        tokenizer: { response_template: JSON.parse(JSON.stringify(template)) },
+      });
+      expect(turn.text).toBe("On it.Bye.");
+      expect(turn.calls).toEqual([EXPECTED]);
+    }
+  );
+
   it("skips special tokens for a model that ships no template", async () => {
     const turn = await decode(undefined, ["Sunny."]);
     expect(turn.text).toBe("Sunny.");

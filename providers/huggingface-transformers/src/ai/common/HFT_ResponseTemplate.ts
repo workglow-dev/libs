@@ -69,8 +69,10 @@ interface CompiledTemplate {
   /** Finds the regions and hands each one over as written, parsing none of them. */
   readonly regions: object;
   readonly describesThinking: boolean;
-  /** The template that parses the body of one tool call, given what its delimiters captured. */
-  readonly callTemplate: (captures: Record<string, unknown>) => object;
+  /** Parses the text of one tool call, from its opening delimiter to the end of its body. */
+  readonly call: object;
+  /** An opening delimiter to parse a call by, where the template gives it as literal text. */
+  readonly callOpening: string;
   readonly lenient: boolean;
 }
 
@@ -78,38 +80,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Every `{name}` (or `{name.path}`) a transform reads, by its first segment. */
-function placeholderRoots(transform: unknown, into: Set<string> = new Set()): Set<string> {
-  if (typeof transform === "string") {
-    const root = /^\{(\w+)(?:\.\w+)*\}$/.exec(transform)?.[1];
-    if (root !== undefined) into.add(root);
-  } else if (typeof transform === "object" && transform !== null) {
-    for (const value of Object.values(transform)) placeholderRoots(value, into);
-  }
-  return into;
-}
-
-/** The names a field's delimiters capture and its transform reads. */
-function capturedNames(field: TemplateField): string[] {
-  const patterns = [field.open_pattern, field.close_pattern].filter(
-    (pattern): pattern is string => typeof pattern === "string"
-  );
-  const captured = new Set(
-    patterns.flatMap((pattern) => [...pattern.matchAll(/\(\?P?<(\w+)>/g)].map((m) => m[1]!))
-  );
-  return [...placeholderRoots(field.transform)].filter((name) => captured.has(name));
-}
-
-function substitute(transform: unknown, values: Record<string, unknown>): unknown {
-  if (typeof transform === "string") {
-    const name = /^\{(\w+)\}$/.exec(transform)?.[1];
-    return name !== undefined && Object.hasOwn(values, name) ? values[name] : transform;
-  }
-  if (Array.isArray(transform)) return transform.map((value) => substitute(value, values));
-  if (!isRecord(transform)) return transform;
-  return Object.fromEntries(
-    Object.entries(transform).map(([key, value]) => [key, substitute(value, values)])
-  );
+/** `pattern` with everything it matches captured as `opening`. */
+function capturingOpening(pattern: string): string {
+  // Inline flags are only allowed at the start of a pattern.
+  const flags = /^(?:\(\?[a-zA-Z]+\))*/.exec(pattern)![0];
+  return `${flags}(?P<opening>${pattern.slice(flags.length)})`;
 }
 
 const compiledTemplates = new WeakMap<object, CompiledTemplate>();
@@ -119,6 +94,10 @@ const compiledTemplates = new WeakMap<object, CompiledTemplate>();
  * that parses a tool call's body. Transformers.js parses a region as it closes
  * and throws when it cannot, which loses every event of that step and leaves the
  * parser stuck, so one malformed call would take the rest of the turn with it.
+ *
+ * The first part reads nothing a call can leave out. A capture that did not take
+ * part in the match throws just as a bad body does, so a call is handed over with
+ * its opening delimiter and the second part reads the captures from that.
  */
 function compileTemplate(template: object): CompiledTemplate | undefined {
   const cached = compiledTemplates.get(template);
@@ -137,10 +116,14 @@ function compileTemplate(template: object): CompiledTemplate | undefined {
     fields: Object.fromEntries(
       Object.entries(fields as Record<string, TemplateField>).map(([name, field]) => {
         const { open, open_pattern, close, close_pattern } = field;
+        const captures = name === TOOL_CALLS && typeof open_pattern === "string";
         const delimiters = Object.fromEntries(
-          Object.entries({ open, open_pattern, close, close_pattern }).filter(
-            ([, value]) => value !== undefined
-          )
+          Object.entries({
+            open,
+            open_pattern: captures ? capturingOpening(open_pattern) : open_pattern,
+            close,
+            close_pattern,
+          }).filter(([, value]) => value !== undefined)
         );
         return [
           name,
@@ -149,33 +132,26 @@ function compileTemplate(template: object): CompiledTemplate | undefined {
             content: "text",
             content_args: { strip: false },
             repeats: true,
-            transform: {
-              body: "{content}",
-              captures: Object.fromEntries(capturedNames(field).map((key) => [key, `{${key}}`])),
-            },
+            transform: { body: "{content}", ...(captures ? { opening: "{opening}" } : {}) },
           },
         ];
       })
     ),
   };
 
-  const call = (fields[TOOL_CALLS] ?? {}) as TemplateField;
-  const { content, content_args, transform, transform_each } = call;
+  const {
+    close: _close,
+    close_pattern: _closePattern,
+    repeats: _repeats,
+    ...call
+  } = (fields[TOOL_CALLS] ?? {}) as TemplateField;
+  const literal: unknown = Array.isArray(call.open) ? call.open[0] : call.open;
   const compiled: CompiledTemplate = {
     regions,
     describesThinking: isRecord(fields[REASONING]),
-    lenient: LENIENT_PARSERS.has(String(content)),
-    callTemplate: (captures) => ({
-      ...anchor,
-      fields: {
-        [TOOL_CALLS]: {
-          content,
-          ...(content_args === undefined ? {} : { content_args }),
-          ...(transform === undefined ? {} : { transform: substitute(transform, captures) }),
-          ...(transform_each === undefined ? {} : { transform_each }),
-        },
-      },
-    }),
+    lenient: LENIENT_PARSERS.has(String(call.content)),
+    call: { ...anchor, fields: { [TOOL_CALLS]: call } },
+    callOpening: typeof literal === "string" ? literal : "",
   };
   compiledTemplates.set(template, compiled);
   return compiled;
@@ -294,7 +270,7 @@ export function createHftResponseRouter(options: {
   let sawCall = false;
   let flushed = false;
 
-  const readCall = (region: { body: string; captures: Record<string, unknown> }): void => {
+  const readCall = (region: { body: string; opening?: string }): void => {
     sawCall = true;
     const cutOff = region.body.endsWith(END_OF_TEXT);
     const written = cutOff ? region.body.slice(0, -END_OF_TEXT.length) : region.body;
@@ -304,12 +280,11 @@ export function createHftResponseRouter(options: {
     const truncated = cutOff && body === written;
     try {
       if (truncated && compiled.lenient) throw new Error("tool call was cut off");
-      const message = tokenizer.parse_response(
-        // An empty body never opens a region, and to a format where it means "no
-        // arguments" a space means the same.
-        body || " ",
-        { prefix: "", tools, response_template: compiled.callTemplate(region.captures) }
-      ) as Record<string, unknown>;
+      const message = tokenizer.parse_response(`${region.opening ?? compiled.callOpening}${body}`, {
+        prefix: "",
+        tools,
+        response_template: compiled.call,
+      }) as Record<string, unknown>;
       calls.push(...toToolCalls(message[TOOL_CALLS]));
     } catch (error) {
       const recovered = truncated ? [] : parseToolCalls(body, { parser: family }).tool_calls;
