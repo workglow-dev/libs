@@ -131,17 +131,21 @@ export function createDecodeUsageReporter(
  * run-fn so that no streaming run-fn can ship without reporting its spend: the
  * silence is invisible in tests and only shows up as a run whose token counts
  * never appear.
+ *
+ * `keepSpecialTokens` is for a caller that reads them: a model's response
+ * template marks its regions with them.
  */
 export function createStreamingTextStreamer(
   tokenizer: any,
   onText: (text: string) => void,
   textStreamer: typeof TextStreamer,
-  emit: HftStreamEmit
+  emit: HftStreamEmit,
+  keepSpecialTokens: boolean = false
 ) {
   const usage = createDecodeUsageReporter(emit);
   const streamer = new textStreamer(tokenizer, {
     skip_prompt: true,
-    decode_kwargs: { skip_special_tokens: true },
+    decode_kwargs: { skip_special_tokens: !keepSpecialTokens },
     // Counted from the token callback, not from `callback_function`: the text
     // callback fires only when there is text to show, so it misses special
     // tokens and the tokens of a character still being assembled, and counting

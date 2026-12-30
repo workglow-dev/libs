@@ -47,6 +47,8 @@ import {
   snapshotHftSession,
   withHftPipelineInUse,
 } from "./HFT_Pipeline";
+import type { HftDeltaEmit, HftDeltaRouter, HftResponseRouter } from "./HFT_ResponseTemplate";
+import { createHftResponseRouter, withoutFinalSpecialToken } from "./HFT_ResponseTemplate";
 import { hftSamplingOptions } from "./HFT_Sampling";
 import { createStreamingTextStreamer } from "./HFT_Streaming";
 import { hftTemplateToolCall } from "./HFT_TemplateToolCall";
@@ -446,14 +448,7 @@ function generationPrefix(
  * `answerText` is the text-port content before the markup filter — what the
  * tool-call parser must read, without the model's thinking.
  */
-export function createHftDeltaRouter(
-  emit: (event: { type: "text-delta"; port: "text" | "reasoning"; textDelta: string }) => void,
-  startInside: boolean
-): {
-  readonly feed: (delta: string) => void;
-  readonly flush: () => void;
-  readonly answerText: () => string;
-} {
+export function createHftDeltaRouter(emit: HftDeltaEmit, startInside: boolean): HftDeltaRouter {
   let answer = "";
   const markup = createToolCallMarkupFilter((text) => {
     emit({ type: "text-delta", port: "text", textDelta: text });
@@ -480,8 +475,31 @@ export function createHftDeltaRouter(
 }
 
 /**
- * Parse the answer text for tool calls with the model-family-aware parser and
- * emit the valid ones. A generation prefix is prepended so the parser sees the
+ * The response template's router for a turn, or `undefined` when the model has
+ * no usable template and its output is read by {@link createHftDeltaRouter} and
+ * the family parser alone.
+ */
+function templateRouter(
+  tokenizer: TextGenerationPipeline["tokenizer"],
+  prompt: string,
+  tools: ReadonlyArray<ToolDefinition>,
+  family: string | null,
+  emit: HftDeltaEmit
+): HftResponseRouter | undefined {
+  return createHftResponseRouter({
+    tokenizer,
+    prompt,
+    tools: mapHFTTools(tools),
+    family,
+    emit,
+    createContentRouter: (startInside) => createHftDeltaRouter(emit, startInside),
+  });
+}
+
+/**
+ * Emit the turn's valid tool calls: `templateCalls`, the ones the model's
+ * response template read, or else those the model-family-aware parser finds in
+ * the answer text. A generation prefix is prepended so the parser sees the
  * full markup it opened. Only the calls are taken: the parser's cleaned text is
  * the same text the markup filter already streamed, and the stream is the one
  * copy. The answer text excludes thinking — a call quoted inside it was never
@@ -489,6 +507,7 @@ export function createHftDeltaRouter(
  */
 function emitParsedToolCalls(
   input: ToolCallingTaskInput,
+  templateCalls: ReturnType<HftResponseRouter["toolCalls"]>,
   answerText: string,
   responsePrefix: string | undefined,
   modelFamily: string | null,
@@ -501,7 +520,9 @@ function emitParsedToolCalls(
 ): void {
   const parseableFullText = responsePrefix ? `${responsePrefix}${answerText}` : answerText;
   const { toolCalls } = adaptParserResult(
-    parseToolCalls(parseableFullText, { parser: modelFamily })
+    templateCalls === undefined
+      ? parseToolCalls(parseableFullText, { parser: modelFamily })
+      : { tool_calls: templateCalls, content: "", parser: "response_template" }
   );
   const validToolCalls = filterValidToolCalls(normalizeParsedToolCalls(input, toolCalls), tools);
   if (validToolCalls.length > 0) {
@@ -582,7 +603,9 @@ async function runVisionToolCalling(
   const basePrompt = renderHftVisionPrompt(vlm, conversation.messages, tools);
   const prompt = responsePrefix ? `${basePrompt}${responsePrefix}` : basePrompt;
 
-  const filter = createHftDeltaRouter((event) => emit(event), prompt.trimEnd().endsWith("<think>"));
+  const allowed = allowedTools(input, sessionContext);
+  const response = templateRouter(vlm.tokenizer, prompt, allowed, modelFamily, emit);
+  const filter = response ?? createHftDeltaRouter(emit, prompt.trimEnd().endsWith("<think>"));
   try {
     await generateHftVision({
       vlm,
@@ -591,6 +614,7 @@ async function runVisionToolCalling(
       maxNewTokens: input.maxTokens ?? 1024,
       sampling: hftSamplingOptions(input.temperature, "model-default"),
       onText: (text) => filter.feed(text),
+      keepSpecialTokens: response !== undefined,
       emit,
       signal,
     });
@@ -600,10 +624,11 @@ async function runVisionToolCalling(
 
   emitParsedToolCalls(
     input,
+    response?.toolCalls(),
     filter.answerText(),
     responsePrefix,
     modelFamily,
-    allowedTools(input, sessionContext),
+    allowed,
     emit
   );
   emit({ type: "finish", data: { text: "", toolCalls: [] } as ToolCallingTaskOutput });
@@ -729,6 +754,8 @@ export const HFT_ToolCalling: AiProviderRunFn<
       emit({ ...event, usage });
     };
 
+    const allowed = allowedTools(input, sessionContext);
+
     // One decode of the turn, under `grammar` or free. Everything a decode
     // touches is built here, so a second attempt starts from nothing: a failed
     // one leaves its streamer, its text and its KV cache half-written.
@@ -737,7 +764,8 @@ export const HFT_ToolCalling: AiProviderRunFn<
     ): Promise<{
       readonly prompt: string;
       readonly responsePrefix: string | undefined;
-      readonly fullText: string;
+      readonly encodedText: string;
+      readonly templateCalls: ReturnType<HftResponseRouter["toolCalls"]>;
       readonly answerText: string;
       readonly past_key_values: any;
     }> => {
@@ -749,12 +777,13 @@ export const HFT_ToolCalling: AiProviderRunFn<
       // Accumulate raw tokens (the KV cache encodes them verbatim), and route
       // each delta: thinking to `reasoning`, the rest through the tool-call
       // markup filter to `text`. A template that opens `<think>` in the prompt
-      // leaves the generation starting inside the block.
+      // leaves the generation starting inside the block. A constrained body has
+      // none of the markup a response template looks for.
       let fullText = "";
-      const filter = createHftDeltaRouter(
-        (event) => emit(event),
-        prompt.trimEnd().endsWith("<think>")
-      );
+      const response = active
+        ? undefined
+        : templateRouter(generateText.tokenizer, prompt, allowed, modelFamily, emit);
+      const filter = response ?? createHftDeltaRouter(emit, prompt.trimEnd().endsWith("<think>"));
 
       const streamer = createStreamingTextStreamer(
         generateText.tokenizer,
@@ -765,7 +794,8 @@ export const HFT_ToolCalling: AiProviderRunFn<
           if (!active) filter.feed(text);
         },
         TextStreamer,
-        emitCounted
+        emitCounted,
+        response !== undefined
       );
       const stopping_criteria = new InterruptableStoppingCriteria();
       if (signal) {
@@ -848,7 +878,18 @@ export const HFT_ToolCalling: AiProviderRunFn<
 
       // Thinking is left out: a call quoted inside it was never made.
       const answerText = active ? `${fullText}${active.constraint.suffix}` : filter.answerText();
-      return { prompt, responsePrefix, fullText, answerText, past_key_values };
+      return {
+        prompt,
+        responsePrefix,
+        // The token that ended the turn was generated but never fed back, so the
+        // cache does not hold it.
+        encodedText: `${prompt}${
+          response ? withoutFinalSpecialToken(generateText.tokenizer, fullText) : fullText
+        }`,
+        templateCalls: response?.toolCalls(),
+        answerText,
+        past_key_values,
+      };
     };
 
     // A grammar that cannot finish (the engine reaches a dead end, or its EOS is
@@ -866,26 +907,27 @@ export const HFT_ToolCalling: AiProviderRunFn<
       carried = reported;
       turn = await decode(undefined);
     }
-    const { prompt, responsePrefix, fullText, answerText, past_key_values } = turn;
+    const { responsePrefix, encodedText, templateCalls, answerText, past_key_values } = turn;
 
     emitParsedToolCalls(
       input,
+      templateCalls,
       answerText,
       responsePrefix,
       modelFamily,
-      allowedTools(input, sessionContext),
+      allowed,
       emit
     );
 
     if (sessionContext?.emitCheckpointId && past_key_values) {
-      // `fullText` is the raw generated text (pre markup-filter), so
-      // prompt + fullText is exactly what the cache encodes.
+      // `encodedText` is the prompt and the raw generated text (pre
+      // markup-filter), exactly what the cache encodes.
       snapshotHftSession(
         sessionContext.emitCheckpointId,
         past_key_values,
         modelPath,
         cacheKey,
-        prompt + fullText
+        encodedText
       );
       if (sessionContext.supersedeParent && sessionId) {
         deleteHftSession(sessionId);
