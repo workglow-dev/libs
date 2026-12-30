@@ -263,6 +263,30 @@ describe("HFT tool calling with a response_template", () => {
     expect(turn.calls).toEqual([["get_weather", { city: "Paris" }]]);
   });
 
+  it("offers it with its tags, which some family parsers look for", async () => {
+    const { qwen3 } = RESPONSE_TEMPLATES;
+    const template = {
+      ...qwen3,
+      fields: {
+        ...qwen3.fields,
+        tool_calls: {
+          ...qwen3.fields.tool_calls,
+          // Rejects a call that names no arguments, having none to give.
+          transform: {
+            type: "function",
+            function: { name: "{content.name}", arguments: "{content.arguments}" },
+          },
+        },
+      },
+    };
+    const turn = await decode("qwen3", ['<tool_call>{"name": "get_time"}</tool_call><|im_end|>'], {
+      path: "test-org/hermes-fake",
+      tokenizer: { response_template: template },
+    });
+    expect(turn.calls).toEqual([["get_time", {}]]);
+    expect(turn.text).toBe("");
+  });
+
   it("falls back to the family parser for a call written outside the template's format", async () => {
     const turn = await decode(
       "qwen3",

@@ -278,16 +278,20 @@ export function createHftResponseRouter(options: {
     // only left the closing tag out.
     const body = cutOff ? withoutFinalSpecialToken(tokenizer, written) : written;
     const truncated = cutOff && body === written;
+    const markup = `${region.opening ?? compiled.callOpening}${body}`;
     try {
       if (truncated && compiled.lenient) throw new Error("tool call was cut off");
-      const message = tokenizer.parse_response(`${region.opening ?? compiled.callOpening}${body}`, {
+      const message = tokenizer.parse_response(markup, {
         prefix: "",
         tools,
         response_template: compiled.call,
       }) as Record<string, unknown>;
       calls.push(...toToolCalls(message[TOOL_CALLS]));
     } catch (error) {
-      const recovered = truncated ? [] : parseToolCalls(body, { parser: family }).tool_calls;
+      // Some family parsers read a call only between its tags, and the region
+      // leaves the closing one out.
+      const tagged = markup.includes("<tool_call>") ? `${markup}</tool_call>` : markup;
+      const recovered = truncated ? [] : parseToolCalls(tagged, { parser: family }).tool_calls;
       if (recovered.length > 0) {
         calls.push(...recovered);
         return;
