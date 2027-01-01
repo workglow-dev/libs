@@ -486,7 +486,7 @@ export function createSupabaseMockClient(): IClosableSupabaseClient {
               const query = `INSERT INTO "${queryBuilder._table}" (${keys.map((k) => `"${k}"`).join(",")}) VALUES ${values} RETURNING *`;
               const result = await pglite.query(query);
 
-              return { data: result.rows[0], error: null };
+              return { data: isArray ? result.rows : result.rows[0], error: null };
             } catch (error: any) {
               return { data: null, error };
             }
@@ -496,7 +496,16 @@ export function createSupabaseMockClient(): IClosableSupabaseClient {
             select: () => {
               return {
                 single: async () => {
-                  return executeInsert();
+                  const result = await executeInsert();
+                  if (!Array.isArray(result.data)) return result;
+                  return { data: result.data[0], error: null };
+                },
+                then: async (resolve: any, reject: any) => {
+                  try {
+                    resolve(await executeInsert());
+                  } catch (error) {
+                    reject?.(error);
+                  }
                 },
               };
             },

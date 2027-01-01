@@ -205,6 +205,14 @@ export class InMemoryTabularStorage<
     }
   }
 
+  /** Keeps the next generated key clear of the ones `rows` bring themselves. */
+  private raiseCounterPast(rows: ReadonlyArray<unknown>): void {
+    const highest = this.highestProvidedAutoIncrementKey(rows);
+    if (highest !== undefined && highest > this.autoIncrementCounter) {
+      this.autoIncrementCounter = Number(highest);
+    }
+  }
+
   async put(value: InsertType): Promise<Entity> {
     let entityToStore = value as unknown as Entity;
 
@@ -242,6 +250,7 @@ export class InMemoryTabularStorage<
     // NOT NULL) and before anything mutates the Map, so a rejected row leaves
     // no trace — matching a failed INSERT.
     this.assertColumnConstraints(entityToStore);
+    this.raiseCounterPast([entityToStore]);
 
     const { key } = this.separateKeyValueFromCombined(entityToStore);
     const id = await makeFingerprint(key);
@@ -263,6 +272,25 @@ export class InMemoryTabularStorage<
     // below) so the mutation's success/failure signal is never derailed.
     safeEmit(this.events, "put", entityToStore);
     return entityToStore;
+  }
+
+  /**
+   * Stores each row whose key is not held yet and leaves the others as they are.
+   * For rows copied from another store: they already carry their keys, so none is
+   * generated. The check and the write happen in one step, so a `put` running at
+   * the same time is never overwritten.
+   *
+   * @internal
+   */
+  async putMissing(entities: ReadonlyArray<Entity>): Promise<void> {
+    this.raiseCounterPast(entities);
+    for (const entity of entities) {
+      const id = await makeFingerprint(this.separateKeyValueFromCombined(entity).key);
+      if (this.values.has(id)) continue;
+      this.values.set(id, entity);
+      this._lastPutWasInsert = true;
+      safeEmit(this.events, "put", entity);
+    }
   }
 
   /**
@@ -297,6 +325,9 @@ export class InMemoryTabularStorage<
     writeRow: (value: InsertType) => Promise<Entity> = (value) => this.put(value)
   ): Promise<Entity[]> {
     const snapshot = this.snapshotMutableState();
+    // Before the first row, so one that omits its key cannot be given a key that
+    // a later row of the same batch supplies.
+    this.raiseCounterPast(values);
     const results: Entity[] = [];
     // PKs of rows that actually committed before a throw, so the rollback event
     // lets subscribers surgically invalidate caches instead of re-reading the

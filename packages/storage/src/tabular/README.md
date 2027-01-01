@@ -300,14 +300,42 @@ await testStorage.put({
 
 Each storage backend implements auto-generation differently:
 
-| Backend                     | Integer (autoincrement)             | String (UUID)                     |
-| --------------------------- | ----------------------------------- | --------------------------------- |
-| **InMemoryTabularStorage**  | Internal counter (1, 2, 3...)       | `uuid4()` from `@workglow/util`   |
-| **SqliteTabularStorage**    | `INTEGER PRIMARY KEY AUTOINCREMENT` | `uuid4()` client-side             |
-| **PostgresTabularStorage**  | `SERIAL`/`BIGSERIAL`                | `gen_random_uuid()` database-side |
-| **SupabaseTabularStorage**  | `SERIAL`                            | `gen_random_uuid()` database-side |
-| **IndexedDbTabularStorage** | `autoIncrement: true`               | `uuid4()` client-side             |
-| **FsFolderTabularStorage**  | Internal counter                    | `uuid4()` from `@workglow/util`   |
+| Backend                          | Integer (autoincrement)             | String (UUID)                     |
+| -------------------------------- | ----------------------------------- | --------------------------------- |
+| **InMemoryTabularStorage**       | Internal counter (1, 2, 3...)       | `uuid4()` from `@workglow/util`   |
+| **SharedInMemoryTabularStorage** | Refused: the constructor throws     | `uuid4()` from `@workglow/util`   |
+| **SqliteTabularStorage**         | `INTEGER PRIMARY KEY AUTOINCREMENT` | `uuid4()` client-side             |
+| **PostgresTabularStorage**       | `SERIAL`/`BIGSERIAL`                | `gen_random_uuid()` database-side |
+| **DuckDbTabularStorage**         | `SEQUENCE`                          | `uuid4()` client-side             |
+| **SupabaseTabularStorage**       | `SERIAL`                            | `uuid4()` client-side             |
+| **IndexedDbTabularStorage**      | `autoIncrement: true`               | `uuid4()` client-side             |
+| **FsFolderTabularStorage**       | Internal counter                    | `uuid4()` from `@workglow/util`   |
+
+#### Mixing supplied and generated integer keys
+
+Storing a row under an integer key of your own (an import, a restore) moves the
+generator past it, so the next generated key is new. A generated key never replaces
+a stored row. Where the generator cannot be moved, the write that reaches a used key
+fails instead:
+
+- **Supabase**: PostgREST cannot move a sequence. After an import, run
+  `setval(pg_get_serial_sequence('"table"', 'id'), (SELECT max(id) FROM "table"))` on the
+  database. `putBulk` refuses a batch where only some rows carry the integer key.
+- **Postgres**: the role needs `UPDATE` on the sequence. Two sessions importing at the
+  same moment can leave the sequence at the lower of their highest keys.
+- **DuckDB**: a key more than 10 million past the sequence does not move it.
+
+Postgres and Supabase tables filled before this was handled may still have a sequence
+behind their rows; run the `setval` above on them once.
+
+#### Several instances on the same rows
+
+- **SharedInMemoryTabularStorage** refuses a generated integer key, because each tab
+  would count on its own and two tabs would pick the same key. Use a string key
+  (generated as a UUID), or supply integer keys with `clientProvidedKeys: "always"`.
+- **FsFolderTabularStorage** continues from the highest key in the folder when it is
+  reopened. Two instances writing to one folder at the same time can still generate the
+  same integer key, and one row then replaces the other. Use a string key for that.
 
 ### Constraints
 
