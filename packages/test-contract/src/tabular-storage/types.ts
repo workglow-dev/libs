@@ -34,7 +34,8 @@ export type TabularStorageContractAssertion =
   | "notInListCriterion"
   | "likeCriterion"
   | "joinPushdown"
-  | "guardParity";
+  | "guardParity"
+  | "peerInstance";
 
 interface TabularStorageContractBaseOpts {
   readonly name: string;
@@ -57,6 +58,14 @@ interface TabularStorageContractBaseOpts {
    * and that block is skipped.
    */
   readonly createSiblingStorage?: (
+    primary: ITabularStorage<typeof CompoundSchema, typeof CompoundPrimaryKeyNames>
+  ) => Promise<ITabularStorage<typeof CompoundSchema, typeof CompoundPrimaryKeyNames>>;
+  /**
+   * Opens another instance on the same rows as `primary`, as a second browser
+   * tab or a second process would. Omit it where an instance is the only holder
+   * of its rows (InMemory) and the `peerInstance` block is skipped.
+   */
+  readonly createPeerStorage?: (
     primary: ITabularStorage<typeof CompoundSchema, typeof CompoundPrimaryKeyNames>
   ) => Promise<ITabularStorage<typeof CompoundSchema, typeof CompoundPrimaryKeyNames>>;
   /**

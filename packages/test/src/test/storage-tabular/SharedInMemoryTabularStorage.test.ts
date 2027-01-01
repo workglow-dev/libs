@@ -88,14 +88,20 @@ describe("SharedInMemoryTabularStorage maxPendingMessages override", () => {
   });
 });
 
+let contractChannel = "";
+const openContractChannel = () =>
+  new SharedInMemoryTabularStorage<typeof CompoundSchema, typeof CompoundPrimaryKeyNames>(
+    contractChannel,
+    CompoundSchema,
+    CompoundPrimaryKeyNames
+  );
 runTabularStorageContract({
   name: "SharedInMemoryTabularStorage",
-  createStorage: async () =>
-    new SharedInMemoryTabularStorage<typeof CompoundSchema, typeof CompoundPrimaryKeyNames>(
-      `shared_contract_${uuid4().replace(/-/g, "_")}`,
-      CompoundSchema,
-      CompoundPrimaryKeyNames
-    ),
+  createStorage: async () => {
+    contractChannel = `shared_contract_${uuid4().replace(/-/g, "_")}`;
+    return openContractChannel();
+  },
+  createPeerStorage: async () => openContractChannel(),
   capabilities: {
     supportsSubscriptions: true,
     supportsVectorColumns: true,

@@ -695,16 +695,22 @@ describe("IndexedDbTabularStorage", () => {
     });
   });
 
+  let contractTable = "";
+  const openContractTable = async () => {
+    const storage = new IndexedDbTabularStorage<
+      typeof CompoundSchema,
+      typeof CompoundPrimaryKeyNames
+    >(contractTable, CompoundSchema, CompoundPrimaryKeyNames);
+    await storage.setupDatabase();
+    return storage;
+  };
   runTabularStorageContract({
     name: "IndexedDbTabularStorage",
     createStorage: async () => {
-      const storage = new IndexedDbTabularStorage<
-        typeof CompoundSchema,
-        typeof CompoundPrimaryKeyNames
-      >(`contract_test_${uuid4().replace(/-/g, "_")}`, CompoundSchema, CompoundPrimaryKeyNames);
-      await storage.setupDatabase();
-      return storage;
+      contractTable = `contract_test_${uuid4().replace(/-/g, "_")}`;
+      return openContractTable();
     },
+    createPeerStorage: openContractTable,
     capabilities: {
       supportsSubscriptions: true,
       supportsVectorColumns: true,

@@ -213,18 +213,18 @@ unsubscribe();
 
 ### Available Backends
 
-| Backend          | Class                          | Runtime   | Notes                      |
-| ---------------- | ------------------------------ | --------- | -------------------------- |
-| In-Memory        | `InMemoryTabularStorage`       | All       | Fast, non-persistent       |
-| Shared In-Memory | `SharedInMemoryTabularStorage` | All       | Shared between instances   |
-| SQLite           | `SqliteTabularStorage`         | Node, Bun | File-based persistence     |
-| PostgreSQL       | `PostgresTabularStorage`       | Node, Bun | Network-based              |
-| Supabase         | `SupabaseTabularStorage`       | All       | Cloud PostgreSQL           |
-| IndexedDB        | `IndexedDbTabularStorage`      | Browser   | Browser-native             |
-| Filesystem       | `FsFolderTabularStorage`       | Node, Bun | Directory-based            |
-| HuggingFace      | `HuggingFaceTabularStorage`    | All       | HuggingFace datasets       |
-| Cached           | `CachedTabularStorage`         | All       | Read-through cache wrapper |
-| Telemetry        | `TelemetryTabularStorage`      | All       | Wraps with tracing         |
+| Backend          | Class                          | Runtime   | Notes                                                  |
+| ---------------- | ------------------------------ | --------- | ------------------------------------------------------ |
+| In-Memory        | `InMemoryTabularStorage`       | All       | Fast, non-persistent                                   |
+| Shared In-Memory | `SharedInMemoryTabularStorage` | All       | Shared between browser tabs; no generated integer keys |
+| SQLite           | `SqliteTabularStorage`         | Node, Bun | File-based persistence                                 |
+| PostgreSQL       | `PostgresTabularStorage`       | Node, Bun | Network-based                                          |
+| Supabase         | `SupabaseTabularStorage`       | All       | Cloud PostgreSQL                                       |
+| IndexedDB        | `IndexedDbTabularStorage`      | Browser   | Browser-native                                         |
+| Filesystem       | `FsFolderTabularStorage`       | Node, Bun | Directory-based                                        |
+| HuggingFace      | `HuggingFaceTabularStorage`    | All       | HuggingFace datasets                                   |
+| Cached           | `CachedTabularStorage`         | All       | Read-through cache wrapper                             |
+| Telemetry        | `TelemetryTabularStorage`      | All       | Wraps with tracing                                     |
 
 ## IQueueStorage -- Job Queue Storage
 

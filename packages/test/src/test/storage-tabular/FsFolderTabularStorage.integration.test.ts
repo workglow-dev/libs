@@ -368,6 +368,7 @@ describe("FsFolderTabularStorage", () => {
       contractDir = `.cache/test/contract/fs_${uuid4().replace(/-/g, "_")}`;
       return openContractDir();
     },
+    createPeerStorage: async () => openContractDir(),
     capabilities: {
       supportsSubscriptions: true,
       supportsVectorColumns: false,

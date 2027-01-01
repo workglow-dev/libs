@@ -15,6 +15,7 @@ export * from "./tabular-storage/assertions/inListCriterion";
 export * from "./tabular-storage/assertions/joinBoundedLeftRead";
 export * from "./tabular-storage/assertions/joinPushdown";
 export * from "./tabular-storage/assertions/notInListCriterion";
+export * from "./tabular-storage/assertions/peerInstance";
 export * from "./tabular-storage/assertions/strategyParity";
 export * from "./tabular-storage/assertions/subscribeToChanges";
 export * from "./tabular-storage/assertions/vectorColumnFormat";

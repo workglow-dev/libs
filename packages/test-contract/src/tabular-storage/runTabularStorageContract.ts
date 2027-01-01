@@ -11,6 +11,7 @@ import { inListCriterionBlock } from "./assertions/inListCriterion";
 import { joinPushdownBlock } from "./assertions/joinPushdown";
 import { likeCriterionBlock } from "./assertions/likeCriterion";
 import { notInListCriterionBlock } from "./assertions/notInListCriterion";
+import { peerInstanceBlock } from "./assertions/peerInstance";
 import { subscribeToChangesBlock } from "./assertions/subscribeToChanges";
 import { vectorColumnFormatBlock } from "./assertions/vectorColumnFormat";
 import { withConnectionTransactionBlock } from "./assertions/withConnectionTransaction";
@@ -29,6 +30,7 @@ export function runTabularStorageContract(opts: TabularStorageContractOpts): voi
     likeCriterionBlock(opts);
     joinPushdownBlock(opts);
     guardParityBlock(opts);
+    peerInstanceBlock(opts);
   });
 }
 
