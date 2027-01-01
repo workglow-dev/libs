@@ -59,6 +59,12 @@ export class CachedTabularStorage<
   private cacheInitialized = false;
   private cacheInitPromise: Promise<void> | null = null;
 
+  /**
+   * A `cache` passed in must take rows exactly as `durable` returns them: build
+   * it with `clientProvidedKeys: "if-missing"`, and with `constraintMode: "off"`
+   * (or `durable`'s own mode) if it is an {@link InMemoryTabularStorage}. One
+   * that assigns its own keys or refuses a stored row disagrees with `durable`.
+   */
   constructor(
     durable: ITabularStorage<Schema, PrimaryKeyNames, Entity, PrimaryKey>,
     cache?: ITabularStorage<Schema, PrimaryKeyNames, Entity, PrimaryKey>,
@@ -85,7 +91,14 @@ export class CachedTabularStorage<
         schema,
         primaryKeyNames,
         indexes || [],
-        clientProvidedKeys
+        // Every row reaching the cache was accepted, and keyed, by `durable`. A
+        // second key would name a row `durable` does not have, and a second set
+        // of constraints would fail a write that has already committed.
+        "if-missing",
+        undefined,
+        undefined,
+        [],
+        "off"
       );
     }
 
@@ -314,13 +327,15 @@ export class CachedTabularStorage<
   }
 
   async invalidateCache(): Promise<void> {
-    await this.cache.deleteAll();
+    // A warm-up already reading `durable` would mark the cache ready after this
+    // cleared it, with rows from before the invalidation.
+    await this.cacheInitPromise?.catch(() => {});
     this.cacheInitialized = false;
+    await this.cache.deleteAll();
   }
 
   async refreshCache(): Promise<void> {
-    await this.cache.deleteAll();
-    this.cacheInitialized = false;
+    await this.invalidateCache();
     await this.initializeCache();
   }
 
@@ -350,6 +365,10 @@ export class CachedTabularStorage<
           } else if (change.type === "DELETE") {
             if (change.old) {
               await this.cache.delete(change.old);
+            } else {
+              // No row named: a `deleteAll`, or a backend that could not say
+              // which row went. Re-read `durable` rather than guess.
+              await this.invalidateCache();
             }
           }
           callback(change);
