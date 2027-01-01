@@ -140,8 +140,8 @@ function wrapCallable(fn: CallableFunction): CallableFunction {
       const result = Reflect.apply(target, thisArg, wrapped);
       return typeof result === "function" ? wrapCallable(result) : result;
     },
-    get(target, prop, receiver) {
-      const value = Reflect.get(target, prop, receiver);
+    get(target, prop) {
+      const value = Reflect.get(target, prop);
       if (typeof value === "function") {
         return wrapCallable((value as CallableFunction).bind(target));
       }
